@@ -1431,8 +1431,9 @@
     } else if (hit.kind === 'cup') {
       var cup = hit.cup;
       if (playerUnit.trayCups.indexOf(cup) < 0) return;
+      /* 點杯子先告訴玩家這是什麼品項；要攪拌的順手攪拌 */
+      playerUnit.showCupLabel(cup);
       if (cup.userData.needsStir) stirCup(cup);
-      else tryServe();
     } else if (hit.kind === 'customer') {
       var cust = hit.customer;
       if (G.customers.indexOf(cust) < 0) return;

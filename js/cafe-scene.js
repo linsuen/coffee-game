@@ -10,12 +10,12 @@
 
   /* ---------- 飲品資料（畫面與規則共用） ---------- */
   A.ITEMS = [
-    { id: 1, name: '手沖美式', short: '美式', time: 5, price: 100, color: 0x33200f, css: '#3b2317' },
-    { id: 2, name: '牛奶拿鐵', short: '拿鐵', time: 6, price: 130, color: 0xc9a074, css: '#c9a074' },
-    { id: 3, name: '卡布奇諾', short: '卡布', time: 7, price: 140, color: 0xb98d5f, css: '#b98d5f' },
-    { id: 4, name: '抹茶拿鐵', short: '抹茶', time: 10, price: 160, color: 0x7aa05a, css: '#7aa05a' },
-    { id: 5, name: '原味奶茶', short: '奶茶', time: 7, price: 95, color: 0xcfa87e, css: '#cfa87e' },
-    { id: 6, name: '草莓優格', short: '優格', time: 13, price: 125, color: 0xd97a8e, css: '#d97a8e' }
+    { id: 1, name: '手沖美式', short: '美式', time: 5, price: 100, color: 0x33200f, css: '#3b2317', cup: 0x5b3a22 },
+    { id: 2, name: '牛奶拿鐵', short: '拿鐵', time: 6, price: 130, color: 0xc9a074, css: '#c9a074', cup: 0x9a6a3f },
+    { id: 3, name: '卡布奇諾', short: '卡布', time: 7, price: 140, color: 0xb98d5f, css: '#b98d5f', cup: 0xf0c04a },
+    { id: 4, name: '抹茶拿鐵', short: '抹茶', time: 10, price: 160, color: 0x7aa05a, css: '#7aa05a', cup: 0x74aa4a },
+    { id: 5, name: '原味奶茶', short: '奶茶', time: 7, price: 95, color: 0xcfa87e, css: '#cfa87e', cup: 0xe8934a },
+    { id: 6, name: '草莓優格', short: '優格', time: 13, price: 125, color: 0xd97a8e, css: '#d97a8e', cup: 0xef9ab4 }
   ];
   A.itemById = function (id) {
     for (var i = 0; i < A.ITEMS.length; i++) if (A.ITEMS[i].id === id) return A.ITEMS[i];
@@ -287,8 +287,8 @@
     d.tex.needsUpdate = true;
   }
 
-  /* 訂單氣泡 */
-  function orderBubbleTex(name, reqs, stirId) {
+  /* 訂單氣泡（counts：已做好放在檯面上的杯數，達標該列轉綠底） */
+  function orderBubbleTex(name, reqs, stirId, counts) {
     var lines = [];
     for (var i = 0; i < A.ITEMS.length; i++) {
       var it = A.ITEMS[i];
@@ -319,6 +319,17 @@
 
       for (var i = 0; i < lines.length; i++) {
         var y = 176 + i * 104;
+        var need = lines[i].n;
+        var have = counts ? (counts[lines[i].it.id] || 0) : 0;
+        var done = have >= need;
+
+        /* 這一項全部做好了：整列綠底 */
+        if (done) {
+          ctx.fillStyle = 'rgba(129,199,132,0.95)';
+          roundRect(ctx, 22, y - 50, w - 44, 100, 26); ctx.fill();
+          ctx.strokeStyle = '#2e7d32'; ctx.lineWidth = 5; ctx.stroke();
+        }
+
         var img = A.IMGS[lines[i].it.id];
         if (img && img.ok) {
           // 白色圓底 + 飲品圖
@@ -334,9 +345,25 @@
           ctx.beginPath(); ctx.arc(84, y, 38, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 4; ctx.stroke();
         }
-        ctx.fillStyle = '#3d2314';
+
+        /* 品名：深咖啡色 */
+        ctx.textAlign = 'left';
+        ctx.fillStyle = done ? '#12340f' : '#3d2314';
         ctx.font = 'bold 52px "Microsoft JhengHei", sans-serif';
-        ctx.fillText(lines[i].it.name + '  ×' + lines[i].n, 152, y + 2);
+        var nm = lines[i].it.name;
+        ctx.fillText(nm, 152, y + 2);
+        var nw = ctx.measureText(nm).width;
+
+        /* 數量：另一個顏色（未完成橘紅、完成深綠） */
+        ctx.fillStyle = done ? '#0b4a0b' : '#e0561f';
+        ctx.font = 'bold 52px "Microsoft JhengHei", sans-serif';
+        ctx.fillText('×' + need, 152 + nw + 12, y + 2);
+
+        if (done) {
+          ctx.fillStyle = '#0b4a0b';
+          ctx.font = 'bold 46px "Microsoft JhengHei", sans-serif';
+          ctx.fillText('✓', 152 + nw + 96, y + 2);
+        }
 
         /* 這一杯要攪拌：右側標上「需攪拌」 */
         if (stirId && lines[i].it.id === stirId) {
@@ -351,6 +378,20 @@
           ctx.textAlign = 'left';
         }
       }
+    });
+  }
+
+  /* 杯子上的品名標籤（點杯子時顯示） */
+  function cupNameTex(item) {
+    return canvasTex(360, 110, function (ctx, w, h) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(255,250,240,0.97)';
+      roundRect(ctx, 5, 5, w - 10, h - 10, 30); ctx.fill();
+      ctx.strokeStyle = item.css || '#8c6239'; ctx.lineWidth = 9; ctx.stroke();
+      ctx.fillStyle = '#33200f';
+      ctx.font = 'bold 56px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(item.name, w / 2, h / 2 + 2);
     });
   }
 
@@ -626,12 +667,19 @@
     if (!cupMats.cer) cupMats.cer = new T.MeshStandardMaterial({ color: 0xfdf7ef, roughness: 0.35, metalness: 0.02, side: T.DoubleSide });
     return cupMats.cer;
   }
+  /* 杯子顏色照飲品（同一顏色共用材質） */
+  function cupMatFor(item) {
+    var col = (item && item.cup) ? item.cup : 0xfdf7ef;
+    if (!cupMats[col]) cupMats[col] = new T.MeshStandardMaterial({ color: col, roughness: 0.4, metalness: 0.05, side: T.DoubleSide });
+    return cupMats[col];
+  }
   A.makeCup = function (item, opts) {
     opts = opts || {};
     var g = new T.Group();
-    var body = new T.Mesh(new T.CylinderGeometry(0.135, 0.105, 0.26, 22, 1, true), ceramicMat());
+    var mat = cupMatFor(item);
+    var body = new T.Mesh(new T.CylinderGeometry(0.135, 0.105, 0.26, 22, 1, true), mat);
     g.add(body);
-    var bottom = new T.Mesh(new T.CircleGeometry(0.105, 20), ceramicMat());
+    var bottom = new T.Mesh(new T.CircleGeometry(0.105, 20), mat);
     bottom.rotation.x = Math.PI / 2;
     bottom.position.y = -0.13;
     g.add(bottom);
@@ -640,10 +688,10 @@
     liquid.position.y = -0.03;
     liquid.scale.y = opts.full === false ? 0.02 : 1;
     g.add(liquid);
-    var handle = new T.Mesh(new T.TorusGeometry(0.055, 0.014, 8, 18), ceramicMat());
+    var handle = new T.Mesh(new T.TorusGeometry(0.055, 0.014, 8, 18), mat);
     handle.position.set(0.138, 0.0, 0);
     g.add(handle);
-    var rim = new T.Mesh(new T.TorusGeometry(0.134, 0.008, 6, 22), ceramicMat());
+    var rim = new T.Mesh(new T.TorusGeometry(0.134, 0.008, 6, 22), mat);
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 0.13;
     g.add(rim);
@@ -1064,7 +1112,24 @@
       cup.userData.hint = hint;
       cup.userData.pick = { kind: 'cup', cup: cup };
       A.pickables.push(cup);
+      unit.refreshBubbles();
       return cup;
+    };
+
+    /* 點杯子 → 跳出這個杯子的品名 */
+    unit.showCupLabel = function (cup) {
+      var item = cup.userData.item || A.itemById(cup.userData.itemId);
+      if (!item) return;
+      if (!cup.userData.nameSprite) {
+        var sp = spriteFromCanvas(cupNameTex(item), 0.54);
+        sp.position.set(0, cup.userData.needsStir ? 0.6 : 0.44, 0);
+        cup.add(sp);
+        cup.userData.nameSprite = sp;
+      }
+      var sp2 = cup.userData.nameSprite;
+      sp2.visible = true;
+      sp2.material.opacity = 1;
+      cup.userData.labelT = 2.4;
     };
 
     /* 托盤排版：待攪拌的杯子留在攪拌台，其餘才排到托盤 */
@@ -1091,6 +1156,7 @@
       if (pi >= 0) A.pickables.splice(pi, 1);
       if (cup.parent) cup.parent.remove(cup);
       unit.layoutTray();
+      unit.refreshBubbles();
     };
 
     unit.stirCup = function (cup, dur, onDone) {
@@ -1171,8 +1237,49 @@
       };
       holder.userData.pick.customer = cust;
       A.pickables.push(holder);
+      cust.stirId = data.stirId || 0;
+      cust.bubbleKey = '';
+      for (var bi = 0; bi < A.ITEMS.length; bi++) {
+        if (data.reqs[A.ITEMS[bi].id]) cust.bubbleKey += '0';
+      }
+      /* 依檯面上已備好的杯數重繪訂單（達標的品項轉綠底） */
+      cust.setBubble = function (counts) {
+        var key = '';
+        for (var i = 0; i < A.ITEMS.length; i++) {
+          var id = A.ITEMS[i].id;
+          if (!cust.reqs[id]) continue;
+          key += ((counts && counts[id] >= cust.reqs[id]) ? '1' : '0');
+        }
+        if (key === cust.bubbleKey) return;
+        cust.bubbleKey = key;
+        var op = cust.bubble ? cust.bubble.material.opacity : 1;
+        var vis = cust.bubble ? cust.bubble.visible : true;
+        if (cust.bubble) {
+          cust.holder.remove(cust.bubble);
+          if (cust.bubble.material.map) cust.bubble.material.map.dispose();
+          cust.bubble.material.dispose();
+        }
+        var sp = spriteFromCanvas(orderBubbleTex(cust.name, cust.reqs, cust.stirId, counts), 1.62);
+        sp.position.set(0, 2.2, 0);
+        sp.material.opacity = op;
+        sp.visible = vis;
+        cust.holder.add(sp);
+        cust.bubble = sp;
+      };
       unit.customers.push(cust);
+      unit.refreshBubbles();
       return cust;
+    };
+
+    /* 重算每店的訂單完成度（杯數變動時呼叫） */
+    unit.refreshBubbles = function () {
+      if (!unit.customers.length) return;
+      var counts = {};
+      unit.trayCups.forEach(function (c) {
+        var id = c.userData.itemId;
+        counts[id] = (counts[id] || 0) + 1;
+      });
+      unit.customers.forEach(function (c) { if (c.setBubble) c.setBubble(counts); });
     };
 
     unit.removeCustomer = function (cust) {
@@ -1271,6 +1378,14 @@
             c.userData.needsStir = false;
             if (c.userData.awaitStir) { c.userData.awaitStir = false; unit.layoutTray(); }
             if (c.userData.stirDone) { var f = c.userData.stirDone; c.userData.stirDone = null; f(); }
+          }
+        }
+        if (c.userData.labelT > 0) {
+          c.userData.labelT -= dt;
+          var ns = c.userData.nameSprite;
+          if (ns) {
+            if (c.userData.labelT <= 0) { ns.visible = false; c.userData.labelT = 0; }
+            else ns.material.opacity = Math.min(1, c.userData.labelT / 0.6);
           }
         }
       });
