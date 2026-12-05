@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1b1210">
+<title>夢幻飲料店 3D｜Coffee Shop 3D</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #120c0a; }
+  body {
+    font-family: 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', sans-serif;
+    color: #f6e9d8; user-select: none;
+  }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hidden { display: none !important; }
+
+  /* ---------- 共用元件 ---------- */
+  .btn {
+    border: none; border-radius: 12px; padding: 12px 18px; font-size: 15px; font-weight: 800;
+    font-family: inherit; cursor: pointer; color: #fff; letter-spacing: .5px;
+    background: linear-gradient(180deg, #5fb865, #3d8f47);
+    box-shadow: 0 4px 0 #2c6b33, 0 8px 18px rgba(0,0,0,.35);
+    transition: transform .08s, box-shadow .08s, filter .2s;
+  }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #2c6b33; }
+  .btn.primary { background: linear-gradient(180deg, #ffb14d, #ef8f1f); box-shadow: 0 4px 0 #b96a0c, 0 8px 18px rgba(0,0,0,.35); }
+  .btn.blue { background: linear-gradient(180deg, #56a8f5, #2b7ad1); box-shadow: 0 4px 0 #1d5a9c, 0 8px 18px rgba(0,0,0,.35); }
+  .btn.rank { background: linear-gradient(180deg, #ffd54f, #e0a800); color: #3a2508; box-shadow: 0 4px 0 #a97c00, 0 8px 18px rgba(0,0,0,.35); }
+  .btn.ghost { background: rgba(255,255,255,.08); box-shadow: none; border: 1px solid rgba(255,220,180,.25); }
+  .btn.small { padding: 8px 12px; font-size: 13px; border-radius: 10px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.4); }
+
+  /* ---------- 畫面層 ---------- */
+  .screen {
+    position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    padding: 52px 20px 20px; overflow-y: auto;
+    background: radial-gradient(circle at 50% 30%, rgba(20,12,9,.45), rgba(8,5,4,.86));
+    backdrop-filter: blur(2px);
+  }
+  .panel {
+    width: min(560px, 100%); background: linear-gradient(180deg, rgba(48,32,24,.96), rgba(28,18,14,.98));
+    border: 2px solid rgba(255,183,77,.45); border-radius: 24px; padding: 26px 24px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,220,180,.16);
+  }
+  .panel.wide { width: min(860px, 100%); }
+  .title { font-size: 30px; font-weight: 900; letter-spacing: 1px; margin: 0 0 6px; }
+  .title .badge {
+    display: inline-block; font-size: 13px; vertical-align: super; margin-left: 8px;
+    padding: 3px 8px; border-radius: 8px; background: #ffb74d; color: #3a2508; letter-spacing: 0;
+  }
+  .subtitle { color: #c9b39c; font-size: 14px; margin: 0 0 18px; line-height: 1.6; }
+
+  .stat-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .stat {
+    flex: 1; min-width: 120px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,200,150,.16);
+    border-radius: 14px; padding: 10px 14px;
+  }
+  .stat .k { font-size: 12px; color: #b8a08a; margin-bottom: 2px; }
+  .stat .v { font-size: 19px; font-weight: 900; color: #ffd08a; }
+
+  .section-title { font-size: 13px; color: #d7b48c; letter-spacing: 2px; margin: 18px 0 8px; font-weight: 800; }
+  .equip-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .equip {
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px;
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,200,150,.14); font-size: 13px; font-weight: 700;
+  }
+  .equip.off { opacity: .4; }
+  .equip input { width: 16px; height: 16px; accent-color: #ffb74d; }
+  .equip .tag { margin-left: auto; font-size: 11px; color: #b39c86; }
+
+  .mode-grid { display: grid; gap: 10px; margin-top: 8px; }
+  .mode-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 18px; text-align: left; }
+  .mode-btn small { font-weight: 600; font-size: 12px; opacity: .8; }
+
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+
+  /* ---------- 頂部跑馬燈 ---------- */
+  #marquee {
+    position: fixed; top: 0; left: 0; right: 0; height: 34px; z-index: 60;
+    background: linear-gradient(180deg, rgba(14,9,6,.97), rgba(34,21,13,.97));
+    border-bottom: 1px solid rgba(255,190,120,.35);
+    overflow: hidden; white-space: nowrap; display: flex; align-items: center;
+    box-shadow: 0 4px 14px rgba(0,0,0,.45);
+  }
+  #marquee .mq {
+    display: inline-block; padding-left: 100%; animation: mqScroll 55s linear infinite;
+    font-size: 14px; font-weight: 800; color: #ffe9cd;
+  }
+  #marquee .mq span { margin-right: 70px; color: #ffb74d; }
+  @keyframes mqScroll { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+  #hud .topbar {
+    position: absolute; top: 34px; left: 0; right: 0; display: flex; align-items: center; gap: 12px;
+    padding: 10px 16px 12px;
+    background: linear-gradient(180deg, rgba(18,11,8,.85), rgba(18,11,8,0));
+  }
+  .pill {
+    pointer-events: auto;
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(28,18,13,.78); border: 1px solid rgba(255,190,120,.35);
+    border-radius: 999px; padding: 8px 16px; font-weight: 900; font-size: 16px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.4);
+  }
+  .pill .lbl { font-size: 11px; color: #c3a888; font-weight: 700; }
+  #hud-time { color: #ffe0a8; min-width: 58px; text-align: center; }
+  #hud-time.low { color: #ff8a80; animation: pulse .9s infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .spacer { flex: 1; }
+  .hud-btns { display: flex; gap: 8px; pointer-events: auto; }
+  .icon-btn {
+    width: 40px; height: 40px; border-radius: 12px; border: 1px solid rgba(255,190,120,.3);
+    background: rgba(28,18,13,.8); color: #ffe6c4; font-size: 17px; cursor: pointer;
+    display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.4);
+  }
+  .icon-btn:active { transform: translateY(2px); }
+
+  #hud .bottombar {
+    position: absolute; bottom: 0; left: 0; right: 0; padding: 16px;
+    display: flex; align-items: flex-end; justify-content: center; gap: 12px;
+    background: linear-gradient(0deg, rgba(18,11,8,.75), rgba(18,11,8,0));
+  }
+  #serve-hint {
+    position: absolute; bottom: 66px; left: 50%; transform: translateX(-50%);
+    font-size: 13px; font-weight: 800; color: #e8d3ba; background: rgba(20,13,9,.7);
+    padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255,200,150,.2);
+    white-space: nowrap;
+  }
+  #serve-hint.ready { color: #b9f6ca; border-color: rgba(105,240,174,.5); box-shadow: 0 0 18px rgba(105,240,174,.25); }
+
+  /* ---------- 對戰：左右店切換 ---------- */
+  #side-switch {
+    position: absolute; top: 94px; left: 16px;
+    display: flex; gap: 6px; pointer-events: auto;
+    background: rgba(18,11,8,.8); border: 1px solid rgba(255,190,120,.3);
+    border-radius: 999px; padding: 5px;
+  }
+  .side-btn {
+    border: 0; border-radius: 999px; padding: 7px 16px; cursor: pointer;
+    background: transparent; color: #b9a08a; font-weight: 900; font-size: 13px; font-family: inherit;
+  }
+  .side-btn.on { background: linear-gradient(180deg,#ffb74d,#f57c00); color: #2a1a0c; }
+  #side-rival.on { background: linear-gradient(180deg,#64b5f6,#1e88e5); color: #08192a; }
+  #hud-vs .me, #hud-vs .ai { pointer-events: auto; cursor: pointer; }
+
+  /* ---------- 對戰：左右分割標記 ---------- */
+  #split-ui { position: absolute; inset: 0; pointer-events: none; }
+  #split-ui .split-line {
+    position: absolute; top: 130px; bottom: 120px; left: 62%; width: 2px;
+    background: linear-gradient(180deg, rgba(255,183,77,0), rgba(255,183,77,.55), rgba(255,183,77,0));
+    box-shadow: 0 0 14px rgba(255,183,77,.35);
+  }
+  #split-ui .split-tag {
+    position: absolute; top: 150px; padding: 4px 12px; border-radius: 999px;
+    font-size: 12px; font-weight: 900; letter-spacing: 1px;
+    background: rgba(18,11,8,.85); border: 1px solid rgba(255,190,120,.35); color: #ffd08a;
+  }
+  #split-ui .split-tag.left { left: 16px; }
+  #split-ui .split-tag.right { left: calc(62% + 12px); color: #9fd0ff; border-color: rgba(100,181,246,.45); }
+  #split-ui .split-tag .tip { font-weight: 700; opacity: .7; font-size: 11px; }
+
+  /* ---------- 對戰：底部固定製飲列 ---------- */
+  #drink-dock {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+    display: flex; gap: 7px; justify-content: center; align-items: stretch;
+    padding: 10px 14px 12px; pointer-events: auto;
+    background: linear-gradient(0deg, rgba(14,9,6,.94), rgba(14,9,6,.1));
+  }
+  .drink-btn {
+    position: relative; flex: 1 1 0; min-width: 0; max-width: 168px;
+    display: flex; flex-direction: column; align-items: center; gap: 1px;
+    padding: 9px 6px 8px; cursor: pointer; font-family: inherit;
+    background: linear-gradient(180deg, rgba(78,51,34,.96), rgba(44,28,19,.96));
+    border: 1px solid rgba(255,200,150,.38); border-radius: 14px; color: #ffe9cd;
+    box-shadow: 0 6px 16px rgba(0,0,0,.45);
+  }
+  .drink-btn:hover { border-color: rgba(255,210,150,.75); }
+  .drink-btn:active { transform: translateY(2px); }
+  .drink-btn .dn { font-size: 13px; font-weight: 900; white-space: nowrap; }
+  .drink-btn .di {
+    width: 38px; height: 38px; object-fit: contain; border-radius: 8px;
+    background: rgba(255,255,255,.08); padding: 2px;
+  }
+  .drink-btn .dp { font-size: 11px; font-weight: 800; color: #ffcf94; }
+  .drink-btn .dk {
+    position: absolute; top: -6px; right: -5px; width: 18px; height: 18px; border-radius: 6px;
+    background: rgba(255,183,77,.95); color: #2a1a0c; font-size: 11px; font-weight: 900;
+    display: grid; place-items: center;
+  }
+  .drink-btn.busy { opacity: .55; }
+  #hud.vs .bottombar { bottom: 80px; background: none; }
+  #hud.vs #serve-hint { bottom: 148px; }
+
+  /* ---------- 對戰：右下角鏡頭快捷鍵 ---------- */
+  #cam-dock {
+    position: absolute; right: 14px; bottom: 108px; z-index: 4;
+    display: flex; flex-direction: column; gap: 7px; align-items: stretch;
+    pointer-events: auto;
+  }
+  .cam-btn {
+    display: flex; align-items: center; gap: 7px; padding: 8px 13px; cursor: pointer;
+    font-family: inherit; font-weight: 900; font-size: 13px; color: #ffe9cd; white-space: nowrap;
+    background: rgba(24,16,11,.86); border: 1px solid rgba(255,200,150,.35); border-radius: 12px;
+    box-shadow: 0 6px 16px rgba(0,0,0,.42); transition: transform .08s, filter .15s;
+  }
+  .cam-btn:active { transform: translateY(2px); }
+  .cam-btn .dot { width: 9px; height: 9px; border-radius: 50%; background: #90caf9; box-shadow: 0 0 8px currentColor; }
+  .cam-btn.me .dot { background: #ffb74d; }
+  .cam-btn.mate .dot { background: #a5d6a7; }
+  .cam-btn .cm-n { font-size: 11px; opacity: .8; }
+  .cam-btn.on {
+    background: linear-gradient(180deg, #ffb74d, #f57c00); color: #2a1a0c;
+    border-color: transparent;
+  }
+  .cam-btn.on .dot { background: #2a1a0c; }
+  body.gamble-mode #cam-dock { bottom: 20px; }
+
+  #hud-vs {
+    position: absolute; top: 92px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px; pointer-events: none;
+    background: rgba(20,13,9,.8); border: 1px solid rgba(255,190,120,.3);
+    border-radius: 999px; padding: 5px 8px 5px 6px; font-weight: 900; font-size: 14px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.35);
+  }
+  #hud-vs .vs-row { display: flex; align-items: center; gap: 8px; }
+  .shop-chip {
+    display: flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px;
+    pointer-events: auto; cursor: pointer;
+  }
+  .shop-chip.me { background: rgba(255,183,77,.16); color: #ffd08a; }
+  .shop-chip.ai { background: rgba(100,181,246,.16); color: #90caf9; }
+  .sc-name { font-size: 12px; opacity: .9; }
+  .sc-cust { font-size: 13px; background: rgba(0,0,0,.4); border-radius: 999px; padding: 1px 10px; color: #fff; }
+  .sc-money { color: #fff; font-variant-numeric: tabular-nums; }
+  .sc-served { font-size: 12px; color: #cbb8a4; }
+  .vs-sep { font-size: 10px; opacity: .45; letter-spacing: 1px; }
+  .vs-tog-wrap { display: flex; gap: 4px; pointer-events: auto; }
+  .vs-tog {
+    width: 26px; height: 26px; border-radius: 9px; cursor: pointer; font-size: 13px; font-family: inherit;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,190,120,.25); color: #e8d3ba;
+    display: grid; place-items: center; opacity: .5;
+  }
+  .vs-tog.on { opacity: 1; background: rgba(255,183,77,.85); color: #2a1a0c; border-color: transparent; }
+  #hud-vs.no-money .sc-money { display: none; }
+  #hud-vs.no-served .sc-served { display: none; }
+  #hud-vs .me, #hud-vs .ai { pointer-events: auto; cursor: pointer; }
+
+  .snack-btn {
+    pointer-events: auto; display: flex; align-items: center; gap: 8px;
+    background: rgba(28,18,13,.82); border: 1px solid rgba(255,190,120,.35);
+    color: #ffe6c4; border-radius: 14px; padding: 10px 16px; font-weight: 800; font-size: 14px;
+    cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.4);
+  }
+  .snack-btn:disabled { opacity: .45; }
+
+  /* ---------- 提示 ---------- */
+  #toast {
+    position: fixed; left: 50%; bottom: 120px; transform: translate(-50%, 14px);
+    background: rgba(24,16,11,.94); border: 1px solid rgba(255,190,120,.4);
+    color: #ffe9cd; padding: 10px 20px; border-radius: 999px; font-weight: 800; font-size: 14px;
+    opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; z-index: 40; white-space: nowrap;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  body.vs-mode #toast { bottom: 200px; }
+  body.gamble-mode .bottombar { display: none; }
+  #toast.good { border-color: rgba(105,240,174,.6); color: #c8f7d8; }
+  #toast.bad { border-color: rgba(255,138,128,.7); color: #ffcdc7; }
+  #toast.warn { border-color: rgba(255,213,79,.7); color: #ffe9a8; }
+  #dbg { display: none; position: fixed; left: 8px; bottom: 8px; z-index: 99; font: 10px/1.4 monospace;
+    color: #7cf; background: rgba(0,0,0,.6); padding: 6px 8px; border-radius: 8px; white-space: pre; pointer-events: none; }
+
+  /* ---------- 商店 ---------- */
+  .shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 16px 0; max-height: 60vh; overflow-y: auto; padding-right: 4px; }
+  .shop-img {
+    width: 100%; height: 104px; object-fit: cover; border-radius: 10px;
+    border: 1px solid rgba(255,196,120,.35); margin-bottom: 8px; display: block;
+  }
+  /* ---------- 模式選擇 / 押注 ---------- */
+  .pick-body { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
+  .pick-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pick-btn {
+    flex: 1 1 120px; padding: 12px 10px; border-radius: 12px; cursor: pointer;
+    font-family: inherit; font-weight: 900; font-size: 15px;
+    background: linear-gradient(180deg, rgba(255,255,255,.1), rgba(255,255,255,.03));
+    border: 1px solid rgba(255,196,120,.35); color: #ffe3c0;
+  }
+  .pick-btn:hover { background: rgba(255,183,77,.22); }
+  .pick-btn.sel { background: linear-gradient(180deg,#ffb74d,#e08a1e); color: #2a1a0c; border-color: transparent; }
+  .pick-note { font-size: 13px; color: #d8c6b2; line-height: 1.6; }
+  .shop-card {
+    background: rgba(255,255,255,.05); border: 1px solid rgba(255,200,150,.18);
+    border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .shop-name { font-weight: 900; font-size: 15px; color: #ffe0b2; }
+  .shop-desc { font-size: 12px; color: #c2ab95; line-height: 1.5; flex: 1; }
+  .shop-stock { font-size: 12px; color: #8fbf8f; font-weight: 800; }
+
+  #result-body { font-size: 15px; line-height: 2; color: #eadbc8; }
+  #result-body b { color: #ffd08a; }
+
+  .help-body { font-size: 14px; line-height: 1.9; color: #e2d0bb; }
+  .help-body kbd {
+    background: rgba(255,255,255,.12); border-radius: 6px; padding: 1px 7px;
+    font-family: inherit; font-size: 12px; border: 1px solid rgba(255,255,255,.15);
+  }
+  .footnote { font-size: 11px; color: #8d7763; margin-top: 14px; line-height: 1.6; }
+
+  @media (max-width: 560px) {
+    .title { font-size: 24px; }
+    .panel { padding: 20px 16px; border-radius: 20px; }
+    .equip-grid { grid-template-columns: 1fr; }
+    #hud .pill { font-size: 14px; padding: 6px 12px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+
+<!-- ============ 頂部跑馬燈 ============ -->
+<div id="marquee">
+  <div class="mq">
+    <span>📢 歡迎遊玩刺激的咖啡廳經營小遊戲，點下方菜單製作飲品，飲料齊了會自動出餐！</span>
+    <span>👼 天使卡可以保護玩家免受到顧客生氣扣款一次($150)，歡迎多多妥善使用。</span>
+    <span>⚡ 提升製餐效率，可以透過擴充方式增加製餐格數。</span>
+    <span>📢 累積遊玩局數到達 5 局會被扣電費與稅金，趕緊前往商店購買保險卡。</span>
+    <span>📢 想要在起跑點不被輾壓，前往商城購買【自動製餐卡】，開局幫你服務前兩位顧客。</span>
+    <span>📢 攪拌耽誤備餐手速？飲料冒煙時點一下杯子就能攪拌，或購買【自動攪拌卡】。</span>
+    <span>📢 電腦玩家速度超乎你的想像？【電腦暫停卡】幫你解決前期煩惱，現正推出。</span>
+  </div>
+</div>
+<audio id="bgm" src="cm.mp3" loop preload="auto"></audio>
+
+<!-- ============ HUD ============ -->
+<div id="hud" class="hidden">
+  <div class="topbar">
+    <div class="pill">💰 <span class="lbl">本局營收</span> $<span id="hud-money">0</span></div>
+    <div class="pill">⏱ <span id="hud-time">00:00</span></div>
+    <div class="spacer"></div>
+    <div class="hud-btns">
+      <button class="icon-btn" id="btn-mute" title="音效">🔊</button>
+      <button class="icon-btn hidden" id="btn-restart" title="重新開始">🔄</button>
+      <button class="icon-btn" id="btn-pause" title="暫停">⏸</button>
+      <button class="icon-btn" id="btn-home" title="回首頁">🏠</button>
+    </div>
+  </div>
+
+  <div id="hud-vs" class="hidden">
+    <div class="vs-row" id="vs-row"></div>
+    <div class="vs-tog-wrap">
+      <button class="vs-tog" id="tog-money" title="顯示營收金額">💰</button>
+      <button class="vs-tog" id="tog-served" title="顯示服務人數">👥</button>
+    </div>
+  </div>
+
+  <div id="serve-hint"></div>
+
+  <div id="side-switch" class="hidden">
+    <button class="side-btn on" id="side-self">🧑‍🍳 我的店</button>
+    <button class="side-btn" id="side-rival">🤖 電腦店</button>
+  </div>
+  <div id="drink-dock" class="hidden"></div>
+  <div id="cam-dock" class="hidden"></div>
+  <div id="split-ui" class="hidden">
+    <div class="split-line"></div>
+    <div class="split-tag left" id="tag-left">🧑‍🍳 我的店</div>
+    <div class="split-tag right" id="tag-right">🤖 電腦店 <span class="tip">點此切換</span></div>
+  </div>
+  <div class="bottombar">
+    <button class="snack-btn" id="btn-trash" title="丟掉客人沒點的多餘飲料">🗑 清杯</button>
+    <button class="snack-btn" id="btn-snack">🍪 安撫客人 <span style="opacity:.7">×<span id="snack-count">2</span></span></button>
+  </div>
+</div>
+
+<!-- ============ 首頁 ============ -->
+<div id="home-screen" class="screen">
+  <div class="panel">
+    <h1 class="title">☕ 夢幻飲料店<span class="badge">3D</span></h1>
+    <p class="subtitle">站在吧檯後面，用 3D 場景親手做咖啡：點菜單卡片製作、點杯子攪拌，備齊後客人自動結帳。</p>
+
+    <div class="stat-row">
+      <div class="stat"><div class="k">擁有金額</div><div class="v">$<span id="home-money">0</span></div></div>
+      <div class="stat"><div class="k">累積局數</div><div class="v"><span id="home-games">0</span> / 5</div></div>
+      <div class="stat"><div class="k">排位段位</div><div class="v" style="font-size:15px" id="home-rank">🥉 青銅 (0/5)</div></div>
+    </div>
+
+    <div class="section-title">🎒 戰前裝備（單局消耗）</div>
+    <div class="equip-grid">
+      <label class="equip" id="eq-wrap-angel"><input type="checkbox" id="eq-angel"> 👼 天使卡<span class="tag">×<span id="eq-stock-angel">0</span></span></label>
+      <label class="equip" id="eq-wrap-timecard"><input type="checkbox" id="eq-timecard"> ⏳ 產線 -2 秒<span class="tag">×<span id="eq-stock-timecard">0</span></span></label>
+      <label class="equip" id="eq-wrap-autoStir"><input type="checkbox" id="eq-autoStir"> 🌪️ 自動攪拌<span class="tag">×<span id="eq-stock-autoStir">0</span></span></label>
+      <label class="equip" id="eq-wrap-autocraft"><input type="checkbox" id="eq-autocraft"> 🤖 自動製餐<span class="tag">×<span id="eq-stock-autocraft">0</span></span></label>
+      <label class="equip" id="eq-wrap-aiPause"><input type="checkbox" id="eq-aiPause"> 🛑 電腦暫停<span class="tag">×<span id="eq-stock-aiPause">0</span></span></label>
+      <label class="equip" id="eq-wrap-gambleCheat"><input type="checkbox" id="eq-gambleCheat"> 🎲 賭局作弊<span class="tag">×<span id="eq-stock-gambleCheat">0</span></span></label>
+    </div>
+
+    <div class="section-title">⚡ 產線格數（擇一）</div>
+    <div class="equip-grid">
+      <label class="equip"><input type="radio" name="equip-slot" id="slot0" value="0" checked> 預設 2 格</label>
+      <label class="equip"><input type="radio" name="equip-slot" id="slot1" value="1"> +1 格<span class="tag">×<span id="eq-stock-slot1">0</span></span></label>
+      <label class="equip"><input type="radio" name="equip-slot" id="slot2" value="2"> +2 格<span class="tag">×<span id="eq-stock-slot2">0</span></span></label>
+      <div class="equip off" style="justify-content:center">🛡️ 保險卡 <span id="home-guard" style="color:#8fd3a8">0 / 0 / 0</span></div>
+    </div>
+
+    <div class="section-title">開始營業</div>
+    <div class="mode-grid">
+      <button class="btn primary mode-btn" id="btn-solo">▶ 單人營業<small>自由練習，專心衝高營業額</small></button>
+      <button class="btn blue mode-btn" id="btn-vs">⚔️ 與電腦對戰<small>可選 1～3 名電腦，比誰賺得多</small></button>
+      <button class="btn rank mode-btn" id="btn-rank">🏅 排位賽<small>1v1 積分戰，勝 +1、敗 -1</small></button>
+      <button class="btn mode-btn" id="btn-gamble" style="background:linear-gradient(180deg,#a06bff,#6a3fd6);color:#fff">🎲 賭局模式<small>花 $1200 看電腦互打，押中就賺卡片</small></button>
+      <button class="btn mode-btn" id="btn-team" style="background:linear-gradient(180deg,#4db6ac,#00796b);color:#08221f">🤝 電腦組隊模式<small>你和電腦隊友 2 打 2，比服務總客數</small></button>
+    </div>
+
+    <div class="row" style="margin-top:10px">
+      <button class="btn ghost" id="btn-shop">🛒 補給商店</button>
+      <button class="btn ghost" id="btn-help">📖 玩法說明</button>
+      <button class="btn ghost" id="btn-dev">🧪 開發者</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 開發者模式 ============ -->
+<div id="dev-screen" class="screen hidden">
+  <div class="panel">
+    <h1 class="title">🧪 開發者模式</h1>
+    <p class="subtitle">需輸入密碼 <b>8888</b> 才能開啟。開啟後：所有道具卡數量變無限、客人耐心無限、製餐秒數固定 1 秒；排位賽結算可強制 +1 或 -1 分。</p>
+    <div id="dev-body" class="pick-body"></div>
+    <button class="btn" id="btn-dev-close" style="width:100%;margin-top:8px">🔙 返回首頁</button>
+  </div>
+</div>
+
+<!-- ============ 商店 ============ -->
+<div id="shop-screen" class="screen hidden">
+  <div class="panel wide">
+    <h1 class="title">🛒 補給商店</h1>
+    <p class="subtitle">擁有金額：<b style="color:#ffd08a">$<span id="shop-money">0</span></b>　（卡片買了要回主頁勾選裝備才會生效）</p>
+    <div class="shop-grid" id="shop-grid"></div>
+    <button class="btn" id="btn-shop-close" style="width:100%">🔙 返回首頁</button>
+  </div>
+</div>
+
+<!-- ============ 說明 ============ -->
+<div id="help-screen" class="screen hidden">
+  <div class="panel">
+    <h1 class="title">📖 玩法說明</h1>
+    <div class="help-body">
+      1. 吧檯上有 <b>6 張菜單卡片</b>，點一下就把那杯飲料送上產線（也可按 <kbd>1</kbd>～<kbd>6</kbd>）。<br>
+      2. 產線預設只有 <b>2 格</b>，做好的杯子會自動放到右邊的托盤。<br>
+      3. 杯子冒金光代表 <b>需要攪拌</b>，點一下杯子攪拌即可（按 <kbd>空白鍵</kbd> 也行）。<br>
+      4. 客人要的東西都到齊後會 <b>自動結帳出餐</b>，不用點客人；只有客人指定的飲料要攪拌時，才需要你點杯子攪拌完成。<br>
+      5. 客人耐心條見底就會生氣走人，扣 <b>$150</b>；用 🍪 安撫可以重置耐心（每局 2 次）。<br>
+      6. 對戰（含 1～3 名電腦、排位、組隊、賭局）時，<b>四間店全在同一間店裡</b>，沿著同一條長吧台並排；左半邊是你自己的店、右半邊是對手。<br>
+      7. 畫面 <b>右下角</b>有鏡頭快捷鍵：點「我的店」回自己店，點任何一間對手店鏡頭立刻跳過去，再點回來。點右半邊畫面也會切換，6.5 秒後自動回自己的店。<br>
+      8. 製餐按鍵固定在畫面下方，上方資訊列可分別開關「營收金額」與「服務人數」。<br>
+      9. 累積 <b>5 局</b>結算時會扣電費 $400 + 稅金 $600，扣完 <b>累積局數歸 0</b> 重新起算，記得買保險卡。<br>
+      10. 每局時間 <b>1 分 50 秒～2 分 50 秒</b>隨機。<br>
+      11. 排位賽為 1v1：勝 +1、敗 -1；中途按「重新開始」或離場視同落敗。青銅滿 5 分升黃金（正常電腦）、黃金滿 7 分升鑽石（對手套用產線 -2 秒）、鑽石滿 8 分升大師（對手 +1 格）、大師滿 9 分升不朽（對手 +2 格）；不朽維持 20 天後降回鑽石。<br>
+      12. <b>開發者模式</b>：首頁「🧪 開發者」→ 輸入密碼 <b>8888</b> 開啟。開啟後所有道具卡無限、客人耐心不扣、製餐固定 1 秒，結算畫面還可強制牌位 <b>+1 / -1</b> 分。
+    </div>
+    <p class="footnote">提示：畫面可以左右微微移動滑鼠，視角會跟著偏移；對戰時左右分割顯示兩間店。</p>
+    <button class="btn" id="btn-help-close" style="width:100%;margin-top:10px">🔙 返回首頁</button>
+  </div>
+</div>
+
+<!-- ============ 模式選擇 / 押注 ============ -->
+<div id="pick-screen" class="screen hidden">
+  <div class="panel">
+    <h1 class="title" id="pick-title">選擇模式</h1>
+    <p class="subtitle" id="pick-desc"></p>
+    <div id="pick-body" class="pick-body"></div>
+    <button class="btn ghost" id="btn-pick-close" style="width:100%;margin-top:12px">🔙 返回首頁</button>
+  </div>
+</div>
+
+<!-- ============ 結算 ============ -->
+<div id="result-screen" class="screen hidden">
+  <div class="panel">
+    <h1 class="title" id="result-title">營業結束</h1>
+    <div id="result-body"></div>
+    <button class="btn primary" id="btn-collect" style="width:100%;margin-top:18px;padding:15px;font-size:17px">💰 領取並回首頁</button>
+  </div>
+</div>
+
+<!-- ============ 暫停 ============ -->
+<div id="pause-screen" class="screen hidden">
+  <div class="panel" style="text-align:center">
+    <h1 class="title">⏸ 暫停中</h1>
+    <p class="subtitle">喝口水，客人不會跑掉（真的）。</p>
+    <button class="btn primary" id="btn-resume" style="width:100%;padding:15px;font-size:17px">▶ 繼續營業</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="dbg"></div>
+
+<script src="js/three.min.js"></script>
+<script src="js/card-imgs.js"></script>
+<script src="js/cafe-scene.js"></script>
+<script src="js/game3d.js"></script>
+</body>
+</html>
+
