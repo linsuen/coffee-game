@@ -7,6 +7,12 @@
   var C = window.Cafe3D;
   var ITEMS = C.ITEMS;
   var SLOT_X = [-1.65, 1.65];
+  /* 手機版：兩位客人改成上下站（前後排），先服務離櫃台最近的那位 */
+  var MOB_SLOT = [
+    { x: -0.62, z: -0.52, by: 2.62, ps: 1.42, bw: 1.95 },
+    { x: 0.92, z: -1.5, by: 4.05, ps: 1.35, bw: 1.85 }
+  ];
+  var MOBILE = false;
   /* 四間店沿同一條長吧台的座標（縮放 0.8 後每間寬約 3.92，幾乎連成一條長桌） */
   var UNIT_X = [-6, -2, 2, 6];
   var UNIT_SCALE = 0.8;
@@ -14,7 +20,7 @@
   /* ---------------- 存檔 ---------------- */
   var SAVE_KEY = 'coffee3d_save_v1';
   var save = {
-    money: 1500, games: 0, rank: 0, dev: 0, immortalSince: 0,
+    money: 1500, games: 0, rank: 0, dev: 0, immortalSince: 0, mobile: 0,
     ui: { money: 1, served: 1 },
     inv: { angel: 0, timecard: 0, slot1: 0, slot2: 0, autoStir: 0, autocraft: 0, aiPause: 0, gambleCheat: 0, noElec: 0, noTax: 0, noAll: 0 }
   };
@@ -26,6 +32,7 @@
       if (d && typeof d.money === 'number') {
         save.money = d.money; save.games = d.games || 0; save.rank = d.rank || 0;
         save.dev = d.dev || 0;
+        save.mobile = d.mobile || 0;
         save.immortalSince = d.immortalSince || 0;
         if (d.ui) {
           if (typeof d.ui.money === 'number') save.ui.money = d.ui.money;
@@ -517,6 +524,7 @@
     G.rivals = [];
     $('cam-dock').classList.add('hidden');
     $('cam-dock').innerHTML = '';
+    $('drink-dock').classList.add('hidden');
     $('btn-restart').classList.add('hidden');
     C.setView('menu');
     C.setSplit(false);
@@ -527,8 +535,10 @@
 
   /* 首頁示範客人 */
   function spawnDemoCustomer() {
+    var p = slotPos(0);
     var demo = playerUnit.spawnCustomer({
-      name: '客人 A', reqs: (function () { var o = {}; o[2] = 1; o[5] = 1; return o; })(), slotX: -1.15
+      name: '客人 A', reqs: (function () { var o = {}; o[2] = 1; o[5] = 1; return o; })(),
+      slotX: p.x, slotZ: p.z, bubbleY: p.by, personScale: p.ps, bubbleWidth: p.bw
     });
     demo.bar.userData.set(0.8, 0x66bb6a);
     demo.holder.userData.demo = true;
@@ -562,10 +572,23 @@
     return s;
   }
 
+  /* 客人站位：電腦版左右各一，手機版前後各一（靠櫃台＝第一順位） */
+  function slotPos(slot) {
+    if (MOBILE) {
+      var m = MOB_SLOT[slot] || MOB_SLOT[1];
+      return { x: m.x, z: m.z, by: m.by, ps: m.ps, bw: m.bw };
+    }
+    return { x: (SLOT_X[slot] !== undefined ? SLOT_X[slot] : SLOT_X[1]), z: -0.9, by: 2.2, ps: 1.15, bw: 1.62 };
+  }
+
   function spawnCustomer(slot) {
     var order = genOrder();
     var name = custName();
-    var cust = playerUnit.spawnCustomer({ name: name, reqs: order.reqs, stirId: order.stirId, slotX: SLOT_X[slot] });
+    var p = slotPos(slot);
+    var cust = playerUnit.spawnCustomer({
+      name: name, reqs: order.reqs, stirId: order.stirId,
+      slotX: p.x, slotZ: p.z, bubbleY: p.by, personScale: p.ps, bubbleWidth: p.bw
+    });
     cust.patience = order.patience;
     cust.ptotal = order.patience;
     cust.stirId = order.stirId;
@@ -578,12 +601,38 @@
     return cust;
   }
 
-  function tween(cust, x) {
-    var from = cust.holder.position.x, t = 0, dur = 0.5;
+  /* 依站位調整訂單泡泡、耐心條、倒數秒數的高度（上下站時後排要抬高） */
+  function slotLook(c, i) {
+    var p = slotPos(i);
+    c.slot = i;
+    c.bubbleY = p.by;
+    if (p.bw && c.bubbleW !== p.bw) { c.bubbleW = p.bw; c.bubbleKey = ''; }
+    if (c.bubble) { c.bubble.position.y = p.by; c.bubble.material.opacity = i === 0 ? 1 : 0.5; }
+    var bh = c.bubbleH || 0.6;
+    if (c.bar) { c.bar.position.y = p.by + bh / 2 + 0.16; c.bar.visible = i === 0; }
+    if (c.timer) c.timer.sprite.position.y = p.by + bh / 2 + 0.4;
+    if (c.mark) c.mark.position.y = p.by - bh / 2 - 0.16;
+    if (c.person && p.ps) c.person.scale.setScalar(p.ps);
+  }
+
+  /* 切換電腦版／手機版後，把已站在檯前的客人重新排到新站位 */
+  function layoutSlots() {
+    for (var i = 0; i < G.customers.length; i++) {
+      var c = G.customers[i], p = slotPos(i);
+      c.holder.position.set(p.x, 0, p.z);
+      slotLook(c, i);
+    }
+    if (playerUnit.refreshBubbles) playerUnit.refreshBubbles();
+  }
+
+  function tween(cust, x, z) {
+    var fromX = cust.holder.position.x, fromZ = cust.holder.position.z, t = 0, dur = 0.5;
     C.updaters.push(function (dt) {
       t += dt;
       var k = Math.min(1, t / dur);
-      cust.holder.position.x = from + (x - from) * (1 - Math.pow(1 - k, 3));
+      var e = 1 - Math.pow(1 - k, 3);
+      cust.holder.position.x = fromX + (x - fromX) * e;
+      if (typeof z === 'number') cust.holder.position.z = fromZ + (z - fromZ) * e;
       return k < 1;
     });
   }
@@ -605,12 +654,11 @@
 
   function promoteQueue() {
     for (var i = 0; i < G.customers.length; i++) {
-      var c = G.customers[i];
-      c.slot = i;
-      tween(c, SLOT_X[i]);
-      c.bubble.material.opacity = i === 0 ? 1 : 0.5;
-      c.bar.visible = i === 0;
+      var c = G.customers[i], p = slotPos(i);
+      tween(c, p.x, p.z);
+      slotLook(c, i);
     }
+    if (playerUnit.refreshBubbles) playerUnit.refreshBubbles();
     while (G.customers.length < 2) spawnCustomer(G.customers.length);
   }
 
@@ -844,7 +892,8 @@
     /* 四間店全在同一個場地：不再切換顯示，只切換鏡頭 */
     for (k = 0; k < n; k++) G.rivals[k].unit.root.visible = true;
     var r = G.rivals[G.focus];
-    $('side-rival').textContent = '🤖 ' + (r ? r.name : '電腦店');
+    var srEl = $('side-rival');
+    if (srEl) srEl.textContent = '🤖 ' + (r ? r.name : '電腦店');
     if (r) {
       var x = r.unit.root.position.x;
       C.want2Pos.set(x, 2.95, 8.9);
@@ -883,7 +932,7 @@
       peekT = keep ? 0 : 6.5;
       if (!keep) {
         var r = G.rivals[G.focus];
-        toast((r ? r.name : '電腦店') + '視角 · 點右下角或左側回自己的店', 'warn');
+        toast((r ? r.name : '電腦店') + '視角 · 點右下角回自己的店', 'warn');
       }
     }
     $('split-ui').classList.add('hidden');
@@ -894,38 +943,33 @@
     updateCamDockSel();
   }
 
-  /* 右下角鏡頭快捷鍵 */
+  /* 右下角鏡頭快捷鍵（手機版只留圖示，縮小不擋製餐） */
   function buildCamDock() {
     var d = $('cam-dock');
     if (!d) return;
     d.innerHTML = '';
+    var mini = !!MOBILE;
+    function mkBtn(cls, cam, html, title, fn) {
+      var b = document.createElement('button');
+      b.className = cls;
+      b.setAttribute('data-cam', cam);
+      if (title) b.title = title;
+      b.innerHTML = html;
+      b.addEventListener('click', function () { sfx('click'); fn(); });
+      d.appendChild(b);
+    }
     if (G.mode === 'gamble') {
       G.rivals.forEach(function (r, i) {
-        var b = document.createElement('button');
-        b.className = 'cam-btn';
-        b.setAttribute('data-cam', 'r' + i);
-        b.innerHTML = '<span class="dot"></span>🎲 ' + r.name;
-        b.addEventListener('click', function () {
-          sfx('click'); focusRival(i); setSide('rival', true);
-        });
-        d.appendChild(b);
+        mkBtn('cam-btn', 'r' + i, '<span class="dot"></span>🎲' + (mini ? (i + 1) : ' ' + r.name), r.name,
+          function () { focusRival(i); setSide('rival', true); });
       });
     } else if (G.mode !== 'solo' && G.mode !== 'menu') {
-      var me = document.createElement('button');
-      me.className = 'cam-btn me on';
-      me.setAttribute('data-cam', 'me');
-      me.innerHTML = '<span class="dot"></span>🧑‍🍳 我的店';
-      me.addEventListener('click', function () { sfx('click'); setSide('self'); });
-      d.appendChild(me);
+      mkBtn('cam-btn me on', 'me', '<span class="dot"></span>' + (mini ? '🍳' : '🧑‍🍳 我的店'), '我的店',
+        function () { setSide('self'); });
       G.rivals.forEach(function (r, i) {
-        var b = document.createElement('button');
-        b.className = 'cam-btn' + (r.role === 'mate' ? ' mate' : '');
-        b.setAttribute('data-cam', 'r' + i);
-        b.innerHTML = '<span class="dot"></span>' + r.name;
-        b.addEventListener('click', function () {
-          sfx('click'); focusRival(i); setSide('rival', true);
-        });
-        d.appendChild(b);
+        mkBtn('cam-btn' + (r.role === 'mate' ? ' mate' : ''), 'r' + i,
+          '<span class="dot"></span>🤖' + (mini ? (i + 1) : ' ' + r.name), r.name,
+          function () { focusRival(i); setSide('rival', true); });
       });
     }
     d.classList.toggle('hidden', d.children.length === 0);
@@ -1002,7 +1046,7 @@
     /* 四間店沿同一條長吧台：玩家佔第 1 個位置 */
     playerUnit.root.position.x = vs ? UNIT_X[0] : 0;
     playerUnit.root.visible = !gamble;
-    if (!gamble) playerUnit.setLabel(vs ? '我的店' : '', '#ffb74d');
+    if (!gamble) playerUnit.setLabel((vs && !MOBILE) ? '我的店' : '', '#ffb74d');
     playerUnit.setSlots(qmax);
     playerUnit.trayCups.slice().forEach(function (c) { playerUnit.removeCup(c); });
     playerUnit.customers.slice().forEach(function (c) { playerUnit.removeCustomer(c); });
@@ -1010,10 +1054,9 @@
     $('hud').classList.toggle('vs', vs);
     document.body.classList.toggle('vs-mode', vs);
     document.body.classList.toggle('gamble-mode', gamble);
-    $('drink-dock').classList.toggle('hidden', !vs || gamble);
-    $('side-switch').classList.toggle('hidden', !vs || gamble);
+    $('drink-dock').classList.toggle('hidden', !((vs || MOBILE) && !gamble));
     $('btn-restart').classList.toggle('hidden', !vs);
-    if (vs) buildDock();
+    if (vs || MOBILE) buildDock();
 
     /* ---- 組出這局的電腦名單 ---- */
     hideAllAi();
@@ -1044,7 +1087,7 @@
       unit.setSlots(mode === 'rank' ? tier.aiSlots : 2);
       unit.root.position.x = UNIT_X[slots[idx] !== undefined ? slots[idx] : 3];
       unit.root.visible = true;
-      unit.setLabel(r.name, r.role === 'mate' ? '#a5d6a7' : '#90caf9');
+      unit.setLabel(MOBILE ? '' : r.name, r.role === 'mate' ? '#a5d6a7' : '#90caf9');
       if (unit.menuGroup) unit.menuGroup.visible = false;
       var pause = G.equip.aiPause ? 6 : 0;
       if (mode === 'team' && r.role === 'mate') pause = 0; // 暫停卡只對敵方
@@ -1368,7 +1411,7 @@
     var front = G.customers[0];
     $('serve-hint').textContent = G.mode === 'gamble'
       ? ('🎲 押注 ' + (G.rivals[G.betIdx] ? G.rivals[G.betIdx].name : '') + ' · 觀戰中')
-      : (front ? (canServe(front) ? '✓ 備齊了，自動出餐中…' : (G.mode === 'solo' ? '點菜單製餐 · 備齊自動出餐' : '點下方按鈕製餐 · 備齊自動出餐')) : '');
+      : (front ? (canServe(front) ? '✓ 備齊了，自動出餐中…' : (G.mode === 'solo' && !MOBILE ? '點菜單製餐 · 備齊自動出餐' : '點下方按鈕製餐 · 備齊自動出餐')) : '');
     $('serve-hint').classList.toggle('ready', !!(front && canServe(front)));
 
     if (DBG) {
@@ -1379,7 +1422,8 @@
         '\nstations=' + playerUnit.stations.map(function (s) { return s.state + (s.item ? ':' + s.item.id : ''); }).join(',') +
         '\ntray=' + playerUnit.trayCups.map(function (c) { return c.userData.itemId + (c.userData.needsStir ? '*' : ''); }).join(',') +
         '\ncust=' + G.customers.map(function (c) {
-          return c.name + '{' + Object.keys(c.reqs).map(function (k) { return k + 'x' + c.reqs[k]; }).join('/') + '} p=' + c.patience.toFixed(0) + ' stir=' + (c.stirId || '-');
+          return c.name + '{' + Object.keys(c.reqs).map(function (k) { return k + 'x' + c.reqs[k]; }).join('/') + '} p=' + c.patience.toFixed(0) + ' stir=' + (c.stirId || '-') +
+            ' @' + c.holder.position.x.toFixed(2) + ',' + c.holder.position.z.toFixed(2) + ',by' + (c.bubbleY || 0).toFixed(2) + ',bub' + (c.bubble ? c.bubble.position.y.toFixed(2) : '-') + ',sc' + (c.person ? c.person.scale.x.toFixed(2) : '-');
         }).join(' | ') +
         '\nserved=' + G.served + ' slots=' + playerUnit.slotCount + ' rivals=' + G.rivals.length + ' focus=' + G.focus +
         '\n' + G.rivals.map(function (r) {
@@ -1392,6 +1436,23 @@
 
   /* ---------------- 互動 ---------------- */
   var hovered = null;
+  /* 手機版：杯子在畫面上很小，點在杯子附近也算點到那杯 */
+  var _projV = null;
+  function cupNearPoint(cx, cy, maxPx) {
+    if (!C.camera || !window.THREE) return null;
+    if (!_projV) _projV = new THREE.Vector3();
+    var r = canvas.getBoundingClientRect(), best = null, bd = maxPx * maxPx;
+    playerUnit.trayCups.forEach(function (c) {
+      c.getWorldPosition(_projV);
+      _projV.project(C.camera);
+      if (_projV.z > 1) return;
+      var x = r.left + (_projV.x + 1) / 2 * r.width;
+      var y = r.top + (1 - _projV.y) / 2 * r.height;
+      var d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+      if (d < bd) { bd = d; best = c; }
+    });
+    return best;
+  }
   function toNDC(e) {
     var r = canvas.getBoundingClientRect();
     return {
@@ -1419,6 +1480,10 @@
     if (!G.playing || G.paused) return;
     var p = toNDC(e);
     var hit = C.pickAt(p.x, p.y);
+    if (MOBILE && (!hit || hit.kind !== 'cup')) {
+      var nearCup = cupNearPoint(e.clientX, e.clientY, 44);
+      if (nearCup) hit = { kind: 'cup', cup: nearCup };
+    }
     // 單一鏡頭：看別人店時，點自己店內的東西一律先跳回自己的店
     if (viewSide === 'rival' && G.mode !== 'gamble') {
       if (!hit) return;
@@ -1457,6 +1522,36 @@
       togglePause();
     }
   });
+
+  /* ---------------- 手機版切換 ---------------- */
+  function applyMobile(on, silent) {
+    MOBILE = !!on;
+    document.body.classList.toggle('mobile', MOBILE);
+    if (!silent) { save.mobile = MOBILE ? 1 : 0; persist(); }
+    C.setMobile(MOBILE);
+    var b = $('btn-mobile');
+    if (b) b.innerHTML = MOBILE ? '🖥️ 電腦版' : '📱 手機版';
+
+    if (!G.playing) {
+      /* 首頁示範客人依新版型重建，鏡頭重新校正 */
+      playerUnit.customers.slice().forEach(function (c) { playerUnit.removeCustomer(c); });
+      spawnDemoCustomer();
+      C.setView('menu');
+    } else {
+      layoutSlots();
+      /* 手機版不掛 3D 店名牌，避免和訂單泡泡重疊 */
+      playerUnit.setLabel((MOBILE || G.mode === 'solo' || G.mode === 'gamble') ? '' : '我的店', '#ffb74d');
+      (G.rivals || []).forEach(function (r) {
+        r.unit.setLabel(MOBILE ? '' : r.name, r.role === 'mate' ? '#a5d6a7' : '#90caf9');
+      });
+      buildCamDock();
+      buildDock();
+      var showDock = ((G.mode !== 'solo' && G.mode !== 'menu') || MOBILE) && G.mode !== 'gamble';
+      $('drink-dock').classList.toggle('hidden', !showDock);
+      setSide(viewSide === 'rival' ? 'rival' : (G.mode === 'solo' ? 'solo' : 'self'), true);
+      updateHUD(true);
+    }
+  }
 
   /* ---------------- 按鈕 ---------------- */
   $('btn-solo').addEventListener('click', function () { startRound('solo'); });
@@ -1504,8 +1599,13 @@
   $('btn-resume').addEventListener('click', function () { G.paused = false; show('hud'); });
   $('btn-snack').addEventListener('click', useSnack);
   $('btn-trash').addEventListener('click', clearJunk);
-  $('side-self').addEventListener('click', function () { sfx('click'); setSide('self'); });
-  $('side-rival').addEventListener('click', function () { sfx('click'); setSide('rival'); });
+  $('side-self') && $('side-self').addEventListener('click', function () { sfx('click'); setSide('self'); });
+  $('side-rival') && $('side-rival').addEventListener('click', function () { sfx('click'); setSide('rival'); });
+  $('btn-mobile').addEventListener('click', function () {
+    sfx('click');
+    applyMobile(!MOBILE);
+    toast(MOBILE ? '已切換「手機版」：直向鏡頭、客人上下站、底部大按鍵' : '已切換「電腦版」：橫向全景鏡頭', 'good');
+  });
   $('tog-money').addEventListener('click', function () {
     save.ui.money = save.ui.money ? 0 : 1; persist(); applyUi(); sfx('click');
   });
@@ -1563,8 +1663,12 @@
   /* ---------------- 啟動 ---------------- */
   refreshHome();
   applyUi();
+  /* 手機（觸控＋小螢幕）預設進手機版；首頁按鈕可隨時手動切換 */
+  var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  var autoMobile = (isTouch && Math.min(window.screen.width, window.screen.height) <= 900) ||
+    location.search.indexOf('mobile=1') >= 0;
+  applyMobile(!!save.mobile || autoMobile, true);
   show('home-screen');
-  spawnDemoCustomer();
   requestAnimationFrame(loop);
 })();
 

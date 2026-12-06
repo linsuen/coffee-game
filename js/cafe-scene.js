@@ -295,19 +295,25 @@
       if (reqs[it.id]) lines.push({ it: it, n: reqs[it.id] });
     }
     /* 放大版：飲品圖與文字都加倍級，遠看也讀得到 */
-    var H = 148 + lines.length * 104;
-    return canvasTex(820, H, function (ctx, w, h) {
-      ctx.clearRect(0, 0, w, h);
+    var MB = !!A.mobile;
+    /* 手機版：整張版型等比例放大 1.3 倍，字與圖跟著變大且不會擠出邊框 */
+    var K = MB ? 1.3 : 1;
+    var rowH = 104 * K;
+    var H = (166 + lines.length * 104) * K;
+    return canvasTex(Math.round(820 * K), Math.round(H), function (ctx, w, h) {
+      ctx.setTransform(K, 0, 0, K, 0, 0);
+      var W = 820, Hh = h / K;
+      ctx.clearRect(0, 0, W, Hh);
       ctx.fillStyle = 'rgba(255,250,240,0.97)';
       ctx.strokeStyle = '#8c6239';
       ctx.lineWidth = 10;
-      roundRect(ctx, 10, 10, w - 20, h - 32, 32);
+      roundRect(ctx, 10, 10, W - 20, Hh - 32, 32);
       ctx.fill(); ctx.stroke();
       // 小尾巴
       ctx.beginPath();
-      ctx.moveTo(w / 2 - 28, h - 26);
-      ctx.lineTo(w / 2, h - 2);
-      ctx.lineTo(w / 2 + 28, h - 26);
+      ctx.moveTo(W / 2 - 28, Hh - 26);
+      ctx.lineTo(W / 2, Hh - 2);
+      ctx.lineTo(W / 2 + 28, Hh - 26);
       ctx.closePath();
       ctx.fillStyle = 'rgba(255,250,240,0.97)'; ctx.fill();
       ctx.strokeStyle = '#8c6239'; ctx.stroke();
@@ -326,7 +332,7 @@
         /* 這一項全部做好了：整列綠底 */
         if (done) {
           ctx.fillStyle = 'rgba(129,199,132,0.95)';
-          roundRect(ctx, 22, y - 50, w - 44, 100, 26); ctx.fill();
+          roundRect(ctx, 22, y - 50, W - 44, 100, 26); ctx.fill();
           ctx.strokeStyle = '#2e7d32'; ctx.lineWidth = 5; ctx.stroke();
         }
 
@@ -367,7 +373,7 @@
 
         /* 這一杯要攪拌：右側標上「需攪拌」 */
         if (stirId && lines[i].it.id === stirId) {
-          var tw = 176, th = 62, tx = w - tw - 30, ty = y - th / 2;
+          var tw = 176, th = 62, tx = W - tw - 30, ty = y - th / 2;
           ctx.fillStyle = 'rgba(255,183,51,0.98)';
           roundRect(ctx, tx, ty, tw, th, 22); ctx.fill();
           ctx.strokeStyle = '#a1710f'; ctx.lineWidth = 4; ctx.stroke();
@@ -447,15 +453,32 @@
     rival: { pos: [0, 2.45, 6.0], target: [0, 1.3, -0.55], fov: 46 },
     vs: { pos: [0, 4.15, 13.4], target: [0, 1.15, -1.0], fov: 56 }
   };
+  /* 手機版（直向）：畫面很窄，鏡頭拉近、視角放大，只留自己的店與上下站的客人 */
+  var VIEWS_M = {
+    menu: { pos: [1.0, 2.35, 5.5], target: [-0.1, 1.2, -0.55], fov: 60 },
+    solo: { pos: [0, 1.72, 4.85], target: [0, 1.28, -0.55], fov: 68 },
+    self: { pos: [0, 1.72, 4.85], target: [0, 1.28, -0.55], fov: 68 },
+    rival: { pos: [0, 2.05, 5.4], target: [0, 1.2, -0.5], fov: 64 },
+    vs: { pos: [0, 2.05, 5.4], target: [0, 1.2, -0.5], fov: 64 }
+  };
+  A.mobile = false;
+  A.viewCx = 0;
   /* cx：店面在世界座標的 x（對戰時各店沿同一條長吧台排列） */
   A.setView = function (mode, cx) {
     A.view = mode;
-    var v = VIEWS[mode] || VIEWS.solo;
+    if (typeof cx === 'number') A.viewCx = cx;
+    var tbl = A.mobile ? VIEWS_M : VIEWS;
+    var v = tbl[mode] || tbl.solo;
     var ox = (mode === 'self' || mode === 'rival') && typeof cx === 'number' ? cx : 0;
     A.wantPos.set(v.pos[0] + ox, v.pos[1], v.pos[2]);
     A.wantTarget.set(v.target[0] + ox, v.target[1], v.target[2]);
     A.camera.fov = v.fov;
     A.camera.updateProjectionMatrix();
+  };
+  /* 手機版切換：記住目前視角，切換後立刻重算鏡頭 */
+  A.setMobile = function (on) {
+    A.mobile = !!on;
+    A.setView(A.view || 'menu', A.viewCx);
   };
   A.setSplit = function (on) { A.split = !!on; };
 
@@ -1173,19 +1196,26 @@
       person.position.set(0, 0, 0);
       person.scale.setScalar(1.15);
       var holder = new T.Group();
-      holder.position.set(data.slotX || 0, 0, -0.9);
+      holder.position.set(data.slotX || 0, 0, (typeof data.slotZ === 'number' ? data.slotZ : -0.9));
       holder.add(person);
       root.add(holder);
       holder.scale.setScalar(0.001);
       holder.userData.t = 0;
       holder.userData.pick = { kind: 'customer', customer: null };
 
-      var bubble = spriteFromCanvas(orderBubbleTex(data.name, data.reqs, data.stirId), 1.62);
-      bubble.position.set(0, 2.2, 0);
+      /* 手機版客人上下站，後排泡泡要抬高才不會被前排擋住 */
+      var by = (typeof data.bubbleY === 'number' ? data.bubbleY : 2.2);
+      var bw = data.bubbleWidth || 1.62;
+      if (data.personScale) person.scale.setScalar(data.personScale);
+
+      var bubble = spriteFromCanvas(orderBubbleTex(data.name, data.reqs, data.stirId), bw);
+      bubble.position.set(0, by, 0);
       holder.add(bubble);
+      /* 泡泡實際高度（依品項數而不同），耐心條與倒數秒數都排在泡泡上方 */
+      var bh = bw * (bubble.scale.y / bubble.scale.x);
 
       var bar = makeBar(1.04, 0.15);
-      bar.position.set(0, 2.78, 0);
+      bar.position.set(0, by + bh / 2 + 0.16, 0);
       holder.add(bar);
 
       var mark = spriteFromCanvas(canvasTex(240, 140, function (ctx, w, h) {
@@ -1197,18 +1227,19 @@
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('✓', w / 2, 62);
       }), 0.5);
-      mark.position.set(0, 1.56, 0);
+      mark.position.set(0, by - bh / 2 - 0.16, 0);
       mark.visible = false;
       holder.add(mark);
 
       var cust = {
         holder: holder, person: person, bubble: bubble, bar: bar, mark: mark,
-        name: data.name, reqs: data.reqs, phase: rnd(0, 6.28), ready: false, leaving: false
+        name: data.name, reqs: data.reqs, phase: rnd(0, 6.28), ready: false, leaving: false,
+        bubbleY: by, bubbleW: bw, bubbleH: bh
       };
 
       /* 耐心倒數秒數（客人頭上） */
       var tm = dynSprite(260, 130, 0.56);
-      tm.sprite.position.set(0, 2.99, 0);
+      tm.sprite.position.set(0, by + bh / 2 + 0.4, 0);
       tm.sprite.visible = false;
       holder.add(tm.sprite);
       cust.timer = tm;
@@ -1259,12 +1290,19 @@
           if (cust.bubble.material.map) cust.bubble.material.map.dispose();
           cust.bubble.material.dispose();
         }
-        var sp = spriteFromCanvas(orderBubbleTex(cust.name, cust.reqs, cust.stirId, counts), 1.62);
-        sp.position.set(0, 2.2, 0);
+        var sp = spriteFromCanvas(orderBubbleTex(cust.name, cust.reqs, cust.stirId, counts), cust.bubbleW || 1.62);
+        sp.position.set(0, cust.bubbleY || 2.2, 0);
         sp.material.opacity = op;
         sp.visible = vis;
         cust.holder.add(sp);
         cust.bubble = sp;
+        /* 重新依泡泡高度排好耐心條／倒數／勾勾 */
+        var by2 = cust.bubbleY || 2.2;
+        var bh2 = (cust.bubbleW || 1.62) * (sp.scale.y / sp.scale.x);
+        cust.bubbleH = bh2;
+        cust.bar.position.y = by2 + bh2 / 2 + 0.16;
+        if (cust.timer) cust.timer.sprite.position.y = by2 + bh2 / 2 + 0.4;
+        cust.mark.position.y = by2 - bh2 / 2 - 0.16;
       };
       unit.customers.push(cust);
       unit.refreshBubbles();
@@ -1416,10 +1454,10 @@
         c.person.userData.arms.forEach(function (arm, i) {
           arm.rotation.x = Math.sin(t * 2.2 + c.phase + i) * 0.12;
         });
-        c.bubble.position.y = 2.2 + Math.sin(t * 1.8 + c.phase) * 0.02;
+        c.bubble.position.y = (c.bubbleY || 2.2) + Math.sin(t * 1.8 + c.phase) * 0.02;
         if (c.ready) {
           c.mark.visible = true;
-          c.mark.position.y = 1.56 + Math.sin(t * 4) * 0.04;
+          c.mark.position.y = (c.bubbleY || 2.2) - 0.64 + Math.sin(t * 4) * 0.04;
         } else {
           c.mark.visible = false;
         }
