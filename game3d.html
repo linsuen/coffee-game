@@ -14,7 +14,7 @@
     font-family: 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', sans-serif;
     color: #f6e9d8; user-select: none;
   }
-  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
   .hidden { display: none !important; }
 
   /* ---------- 共用元件 ---------- */
@@ -235,6 +235,43 @@
   #hud-vs.no-money .sc-money { display: none; }
   #hud-vs.no-served .sc-served { display: none; }
   #hud-vs .me, #hud-vs .ai { pointer-events: auto; cursor: pointer; }
+  #hud-vs .shop-chip.bet { box-shadow: inset 0 0 0 2px rgba(179,136,255,.85); }
+  #hud-vs .shop-chip.bet .sc-name::after { content: ' ★押'; color: #d7b6ff; font-size: 10px; }
+
+  /* ---------- 賭局：押注隊伍即時優勢 ---------- */
+  #gamble-live {
+    position: absolute; top: 134px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px; white-space: nowrap;
+    padding: 5px 12px; border-radius: 999px; font-weight: 900; font-size: 13px;
+    background: rgba(20,13,9,.88); border: 1px solid rgba(179,136,255,.4); color: #e8d3ba;
+    box-shadow: 0 6px 18px rgba(0,0,0,.4);
+  }
+  #gamble-live.hidden { display: none; }
+  #gamble-live .gl-team { color: #d7b6ff; }
+  #gamble-live .gl-lead {
+    padding: 1px 9px; border-radius: 999px; background: rgba(255,255,255,.1);
+    font-variant-numeric: tabular-nums;
+  }
+  #gamble-live.lead .gl-lead { background: #66bb6a; color: #04210f; }
+  #gamble-live.behind .gl-lead { background: #e53935; color: #fff; }
+  #gamble-live.tie .gl-lead { background: #ffca28; color: #2a1a0c; }
+  #gamble-live .gl-board { font-size: 11px; font-weight: 800; color: #c3a888; }
+
+  /* ---------- 長按倒數框 2 秒：撤銷製作 ---------- */
+  #hold-ring {
+    position: fixed; width: 58px; height: 58px; border-radius: 50%; display: none;
+    transform: translate(-50%, -50%); z-index: 30; pointer-events: none;
+    background: conic-gradient(#ff5252 calc(var(--p, 0) * 360deg), rgba(255,255,255,.18) 0);
+    box-shadow: 0 6px 18px rgba(0,0,0,.5);
+  }
+  #hold-ring.on { display: block; }
+  #hold-ring::before {
+    content: ''; position: absolute; inset: 5px; border-radius: 50%; background: rgba(26,12,9,.9);
+  }
+  #hold-ring .hr-txt {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    font-size: 16px; font-weight: 900; color: #ffd9d9;
+  }
 
   .snack-btn {
     pointer-events: auto; display: flex; align-items: center; gap: 8px;
@@ -255,6 +292,7 @@
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   body.vs-mode #toast { bottom: 200px; }
   body.gamble-mode .bottombar { display: none; }
+  body.gamble-mode #hud .bottombar { display: none; }
   #toast.good { border-color: rgba(105,240,174,.6); color: #c8f7d8; }
   #toast.bad { border-color: rgba(255,138,128,.7); color: #ffcdc7; }
   #toast.warn { border-color: rgba(255,213,79,.7); color: #ffe9a8; }
@@ -316,7 +354,9 @@
   body.mobile #hud-vs {
     top: 57px; font-size: 11px; gap: 4px; padding: 3px 5px;
     max-width: calc(100vw - 12px); overflow-x: auto;
+    scrollbar-width: none; -ms-overflow-style: none;
   }
+  body.mobile #hud-vs::-webkit-scrollbar { display: none; }
   body.mobile .shop-chip { padding: 2px 8px; gap: 4px; flex: 0 0 auto; white-space: nowrap; }
   body.mobile #hud-vs .vs-row { flex: 0 0 auto; gap: 5px; }
   body.mobile .sc-name { font-size: 10px; }
@@ -325,6 +365,14 @@
   body.mobile .sc-served { font-size: 10px; }
   body.mobile .vs-tog { width: 22px; height: 22px; font-size: 11px; border-radius: 7px; }
   body.mobile .vs-sep { display: none; }
+  body.mobile #gamble-live {
+    top: 92px; font-size: 11px; gap: 3px 6px; padding: 3px 8px;
+    flex-wrap: wrap; justify-content: center; line-height: 1.35; border-radius: 12px;
+    max-width: calc(100vw - 10px); white-space: normal;
+  }
+  body.mobile #gamble-live .gl-board { font-size: 9px; flex: 1 0 100%; text-align: center; }
+  body.mobile #hold-ring { width: 62px; height: 62px; }
+  body.mobile #hold-ring .hr-txt { font-size: 17px; }
 
   /* 底部製餐列：3 欄 × 2 列大按鍵，單人模式也顯示 */
   body.mobile #drink-dock {
@@ -435,10 +483,17 @@
     </div>
   </div>
 
+  <div id="gamble-live" class="hidden">
+    <span class="gl-team">🎲 押注 —</span>
+    <span class="gl-lead">平手</span>
+    <span class="gl-board"></span>
+  </div>
+
   <div id="serve-hint"></div>
 
   <div id="drink-dock" class="hidden"></div>
   <div id="cam-dock" class="hidden"></div>
+  <div id="hold-ring"><div class="hr-txt">✕</div></div>
   <div id="split-ui" class="hidden">
     <div class="split-line"></div>
     <div class="split-tag left" id="tag-left">🧑‍🍳 我的店</div>
@@ -525,14 +580,14 @@
     <div class="help-body">
       1. 吧檯上有 <b>6 張菜單卡片</b>，點一下就把那杯飲料送上產線（也可按 <kbd>1</kbd>～<kbd>6</kbd>）。<br>
       2. 產線預設只有 <b>2 格</b>，做好的杯子會自動放到右邊的托盤。<br>
-      3. 杯子冒金光代表 <b>需要攪拌</b>，點一下杯子攪拌即可（按 <kbd>空白鍵</kbd> 也行）。<br>
+      3. 杯子冒金光代表 <b>需要攪拌</b>，點一下杯子攪拌即可（按 <kbd>空白鍵</kbd> 也行）。送出後悔了？<b>按住</b>杯子上的<b>倒數框約 2 秒</b>，進度環跑滿就撤銷這一杯。<br>
       4. 客人要的東西都到齊後會 <b>自動結帳出餐</b>，不用點客人；只有客人指定的飲料要攪拌時，才需要你點杯子攪拌完成。<br>
       5. 客人耐心條見底就會生氣走人，扣 <b>$150</b>；用 🍪 安撫可以重置耐心（每局 2 次）。<br>
       6. 對戰（含 1～3 名電腦、排位、組隊、賭局）時，<b>四間店全在同一間店裡</b>，沿著同一條長吧台並排；左半邊是你自己的店、右半邊是對手。<br>
       7. 畫面 <b>右下角</b>有鏡頭快捷鍵：點「我的店」回自己店，點任何一間對手店鏡頭立刻跳過去，再點回來。點右半邊畫面也會切換，6.5 秒後自動回自己的店。<br>
       8. 製餐按鍵固定在畫面下方，上方資訊列可分別開關「營收金額」與「服務人數」。<br>
       9. 累積 <b>5 局</b>結算時會扣電費 $400 + 稅金 $600，扣完 <b>累積局數歸 0</b> 重新起算，記得買保險卡。<br>
-      10. 每局時間 <b>1 分 50 秒～2 分 50 秒</b>隨機。<br>
+      10. 每局時間 <b>1 分 50 秒～2 分 50 秒</b>隨機；<b>賭局模式固定 3 分鐘</b>，進行中上方會即時顯示你押的隊伍目前是<b>領先／落後／平手</b>幾位（附各家服務人數）。<br>
       11. 排位賽為 1v1：勝 +1、敗 -1；中途按「重新開始」或離場視同落敗。青銅滿 5 分升黃金（正常電腦）、黃金滿 7 分升鑽石（對手套用產線 -2 秒）、鑽石滿 8 分升大師（對手 +1 格）、大師滿 9 分升不朽（對手 +2 格）；不朽維持 20 天後降回鑽石。<br>
       12. <b>開發者模式</b>：首頁「🧪 開發者」→ 輸入密碼 <b>8888</b> 開啟。開啟後所有道具卡無限、客人耐心不扣、製餐固定 1 秒，結算畫面還可強制牌位 <b>+1 / -1</b> 分。
     </div>
@@ -572,10 +627,10 @@
 <div id="toast"></div>
 <div id="dbg"></div>
 
-<script src="js/three.min.js?v=3"></script>
-<script src="js/card-imgs.js?v=3"></script>
-<script src="js/cafe-scene.js?v=3"></script>
-<script src="js/game3d.js?v=3"></script>
+<script src="js/three.min.js?v=5"></script>
+<script src="js/card-imgs.js?v=5"></script>
+<script src="js/cafe-scene.js?v=5"></script>
+<script src="js/game3d.js?v=5"></script>
 </body>
 </html>
 
