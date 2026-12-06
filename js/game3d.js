@@ -415,7 +415,7 @@
   }
 
   function pickGamble() {
-    pickPanel('🎲 賭局模式', '花 $1200 進場觀戰。選 2 位或 4 位電腦互打，開賽前押注你覺得會贏的隊伍；押中可獲得卡片（2 人 1 張、4 人 2 張）。', function (box) {
+    pickPanel('🎲 賭局模式', '花 $1200 進場觀戰。選 2 位或 4 位電腦互打，固定打滿 3 分鐘；開賽前押注你覺得會贏的隊伍，過程中上方會即時顯示你押的隊伍是否領先。押中可獲得卡片（2 人 1 張、4 人 2 張）。', function (box) {
       var row = document.createElement('div');
       row.className = 'pick-row';
       [2, 4].forEach(function (n) {
@@ -507,6 +507,7 @@
   }
   function toHome() {
     G.playing = false; G.paused = false; G.mode = 'menu';
+    C.bigOrder = false;
     document.body.classList.remove('vs-mode', 'gamble-mode');
     G.customers.forEach(function (c) { playerUnit.removeCustomer(c); });
     G.customers = [];
@@ -1016,8 +1017,9 @@
     }
     G.mode = mode;
     G.playing = true; G.paused = false;
-    /* 每局時間 1 分 50 秒 ~ 2 分 50 秒隨機 */
-    G.timeLeft = G.duration = DBG ? 20 : 110 + Math.random() * 60;
+    stopHold();
+    /* 每局時間 1 分 50 秒 ~ 2 分 50 秒隨機；賭局固定 3 分鐘 */
+    G.timeLeft = G.duration = (mode === 'gamble') ? 180 : (DBG ? 20 : 110 + Math.random() * 60);
     G.revenue = 0; G.served = 0; G.snacks = 2; G.angelUsed = false;
     G.customers = []; G.nextLetter = 65;
     itemTimersReset();
@@ -1043,6 +1045,8 @@
 
     var vs = (mode !== 'solo');
     var gamble = (mode === 'gamble');
+    /* 賭局只能看別人店、鏡頭更遠：手機版的訂單文字再放大一級 */
+    C.bigOrder = !!gamble;
     /* 四間店沿同一條長吧台：玩家佔第 1 個位置 */
     playerUnit.root.position.x = vs ? UNIT_X[0] : 0;
     playerUnit.root.visible = !gamble;
@@ -1384,7 +1388,40 @@
       if (x.cust.textContent !== label) x.cust.textContent = label;
       x.money.textContent = '$' + money.toLocaleString();
       x.served.textContent = served + ' 位';
+      x.el.classList.toggle('bet', G.mode === 'gamble' && d.ri === G.betIdx);
     });
+  }
+
+  /* 賭局：押注隊伍是否處於優勢（每 0.1 秒跟著 HUD 更新） */
+  var _glCache = '';
+  function updateGambleLive() {
+    var el = $('gamble-live');
+    if (!el) return;
+    var on = (G.mode === 'gamble' && G.playing && G.rivals.length > 0 && !!G.rivals[G.betIdx]);
+    el.classList.toggle('hidden', !on);
+    if (!on) { _glCache = ''; return; }
+    var cheat = G.equip.gambleCheat ? 2 : 0;
+    var rows = G.rivals.map(function (r, i) {
+      return { i: i, name: r.name, sc: r.ai.served + (cheat && i === G.betIdx ? cheat : 0), bet: i === G.betIdx };
+    });
+    var mine = rows[G.betIdx], bestOther = 0;
+    rows.forEach(function (r) { if (!r.bet) bestOther = Math.max(bestOther, r.sc); });
+    var d = mine.sc - bestOther;
+    var state = d > 0 ? 'lead' : (d < 0 ? 'behind' : 'tie');
+    var leadTxt = d > 0 ? ('▲ 領先 ' + d + ' 客') : (d < 0 ? ('▼ 落後 ' + (-d) + ' 客') : '＝ 平手');
+    if (cheat) leadTxt += '（含作弊 +' + cheat + '）';
+    var sorted = rows.slice().sort(function (a, b) { return b.sc - a.sc; });
+    var nm = function (s) { return MOBILE ? s.replace(/^賭場/, '') : s; };
+    var board = sorted.map(function (r) { return (r.bet ? '★' : '') + nm(r.name) + ' ' + r.sc; }).join(' · ');
+    var key = state + '|' + leadTxt + '|' + board;
+    if (key === _glCache) return;
+    _glCache = key;
+    el.classList.toggle('lead', state === 'lead');
+    el.classList.toggle('behind', state === 'behind');
+    el.classList.toggle('tie', state === 'tie');
+    el.querySelector('.gl-team').textContent = '🎲 押注 ' + nm(mine.name);
+    el.querySelector('.gl-lead').textContent = leadTxt;
+    el.querySelector('.gl-board').textContent = board;
   }
 
   function applyUi() {
@@ -1408,6 +1445,7 @@
     if (G.rivals.length) {
       updateVsRow();
     }
+    updateGambleLive();
     var front = G.customers[0];
     $('serve-hint').textContent = G.mode === 'gamble'
       ? ('🎲 押注 ' + (G.rivals[G.betIdx] ? G.rivals[G.betIdx].name : '') + ' · 觀戰中')
@@ -1453,6 +1491,90 @@
     });
     return best;
   }
+  /* ---------------- 長按倒數框 2 秒 → 撤銷製作中的這一杯 ---------------- */
+  var HOLD_SEC = 2, holdState = null;
+  var _stV = null, _stW = null, _stC = null;
+
+  /* 把某一格倒數框投影到螢幕：中心點與概略半寬/半高（px） */
+  function stationScreenRect(idx) {
+    if (!C.camera || !window.THREE) return null;
+    var st = playerUnit.stations[idx];
+    if (!st || !st.count || !st.count.sprite) return null;
+    var s = st.count.sprite;
+    if (!_stV) { _stV = new THREE.Vector3(); _stW = new THREE.Vector3(); }
+    s.getWorldPosition(_stV);
+    _stW.set(0.5 * s.scale.x, 0, 0).applyQuaternion(C.camera.quaternion).add(_stV);
+    _stV.project(C.camera);
+    _stW.project(C.camera);
+    if (_stV.z > 1) return null;
+    var rc = canvas.getBoundingClientRect();
+    var hw = Math.abs(_stW.x - _stV.x) / 2 * rc.width;
+    return {
+      x: rc.left + (_stV.x + 1) / 2 * rc.width,
+      y: rc.top + (1 - _stV.y) / 2 * rc.height,
+      hw: Math.max(16, hw),
+      hh: Math.max(14, hw * (s.scale.y / s.scale.x))
+    };
+  }
+
+  function stationAtPoint(cx, cy) {
+    var pad = MOBILE ? 26 : 14, best = -1, bd = 1e9;
+    for (var i = 0; i < playerUnit.stations.length; i++) {
+      var st = playerUnit.stations[i];
+      if (st.state !== 'brewing' || !st.count || !st.count.sprite.visible) continue;
+      var r = stationScreenRect(i);
+      if (!r) continue;
+      var sc = Math.max(Math.abs(cx - r.x) / (r.hw + pad), Math.abs(cy - r.y) / (r.hh + pad));
+      if (sc <= 1 && sc < bd) { bd = sc; best = i; }
+    }
+    return best;
+  }
+
+  function drawHoldRing() {
+    if (!holdState) return;
+    var el = $('hold-ring');
+    var r = el ? stationScreenRect(holdState.idx) : null;
+    if (!r) return;
+    el.style.left = r.x + 'px';
+    el.style.top = r.y + 'px';
+  }
+
+  function startHold(idx) {
+    var st = playerUnit.stations[idx];
+    if (!st || st.state !== 'brewing') return false;
+    holdState = { idx: idx, t: 0 };
+    var el = $('hold-ring');
+    if (el) { el.classList.add('on'); el.style.setProperty('--p', '0'); }
+    drawHoldRing();
+    return true;
+  }
+  function stopHold() {
+    if (!holdState) return;
+    holdState = null;
+    var el = $('hold-ring');
+    if (el) el.classList.remove('on');
+  }
+  function updateHold(dt) {
+    if (!holdState) return;
+    var st = playerUnit.stations[holdState.idx];
+    if (!st || st.state !== 'brewing') { stopHold(); return; }
+    holdState.t += dt;
+    var p = Math.min(1, holdState.t / HOLD_SEC);
+    var el = $('hold-ring');
+    if (el) el.style.setProperty('--p', p.toFixed(3));
+    drawHoldRing();
+    if (p >= 1) { var i = holdState.idx; stopHold(); cancelBrew(i); }
+  }
+  function cancelBrew(idx) {
+    var st = playerUnit.stations[idx];
+    if (!st || st.state !== 'brewing') return;
+    var nm = st.item ? st.item.name : '飲料';
+    playerUnit.finishBrew(idx);
+    delete itemTimers[idx];
+    sfx('click');
+    toast('已撤銷製作中的「' + nm + '」，這杯不做了', 'warn');
+  }
+
   function toNDC(e) {
     var r = canvas.getBoundingClientRect();
     return {
@@ -1484,6 +1606,11 @@
       var nearCup = cupNearPoint(e.clientX, e.clientY, 44);
       if (nearCup) hit = { kind: 'cup', cup: nearCup };
     }
+    /* 按住倒數框開始計時，2 秒後撤銷這杯（杯子本身不觸發，避免誤點） */
+    if (!hit || hit.kind !== 'cup') {
+      var hs = stationAtPoint(e.clientX, e.clientY);
+      if (hs >= 0) { startHold(hs); return; }
+    }
     // 單一鏡頭：看別人店時，點自己店內的東西一律先跳回自己的店
     if (viewSide === 'rival' && G.mode !== 'gamble') {
       if (!hit) return;
@@ -1505,6 +1632,20 @@
       if (cust !== G.customers[0]) { toast('先服務前面的客人', 'warn'); return; }
       tryServe();
     }
+  });
+
+  /* 放開手指／滑開就取消長按 */
+  function holdAbort() { stopHold(); }
+  canvas.addEventListener('pointerup', holdAbort);
+  canvas.addEventListener('pointercancel', holdAbort);
+  canvas.addEventListener('pointerleave', holdAbort);
+  window.addEventListener('blur', holdAbort);
+  canvas.addEventListener('pointermove', function (e) {
+    if (!holdState) return;
+    var r = stationScreenRect(holdState.idx);
+    if (!r) { stopHold(); return; }
+    var pad = MOBILE ? 40 : 24;
+    if (Math.abs(e.clientX - r.x) > r.hw + pad || Math.abs(e.clientY - r.y) > r.hh + pad) stopHold();
   });
 
   window.addEventListener('keydown', function (e) {
@@ -1633,6 +1774,7 @@
   function togglePause() {
     if (!G.playing) return;
     G.paused = !G.paused;
+    if (G.paused) stopHold();
     if (G.paused) show('pause-screen'); else show('hud');
   }
 
@@ -1655,7 +1797,7 @@
   function loop(t) {
     var dt = Math.min(0.05, (t - lastT) / 1000);
     lastT = t;
-    if (G.playing && !G.paused) tick(dt);
+    if (G.playing && !G.paused) { updateHold(dt); tick(dt); }
     C.render();
     requestAnimationFrame(loop);
   }

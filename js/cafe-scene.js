@@ -296,8 +296,9 @@
     }
     /* 放大版：飲品圖與文字都加倍級，遠看也讀得到 */
     var MB = !!A.mobile;
-    /* 手機版：整張版型等比例放大 1.3 倍，字與圖跟著變大且不會擠出邊框 */
-    var K = MB ? 1.3 : 1;
+    /* 手機版：整張版型等比例放大 1.3 倍，字與圖跟著變大且不會擠出邊框
+       賭局只能看別人店、鏡頭更遠，再放大一級讓需求文字讀得到 */
+    var K = MB ? (A.bigOrder ? 1.62 : 1.3) : 1;
     var rowH = 104 * K;
     var H = (166 + lines.length * 104) * K;
     return canvasTex(Math.round(820 * K), Math.round(H), function (ctx, w, h) {
@@ -1003,6 +1004,10 @@
         root.remove(st.group);
       }
       for (var i = unit.stations.length; i < n; i++) {
+        /* 手機版把倒數框與品名放大，格數多時依間距自動收斂避免互相重疊 */
+        var gap = (n === 1) ? 3 : 2.3 / (n - 1);
+        var cdW = A.mobile ? Math.min(0.8, gap * 0.82) : 0.5;
+        var nmW = A.mobile ? Math.min(0.95, gap * 0.95) : 0.56;
         var stGroup = new T.Group();
         var pad = new T.Mesh(new T.CylinderGeometry(0.2, 0.22, 0.05, 18),
           new T.MeshStandardMaterial({ color: 0x2a2422, roughness: 0.5, metalness: 0.6 }));
@@ -1018,13 +1023,13 @@
         bar.visible = false;
         stGroup.add(bar);
         /* 倒數計時（杯子上方） */
-        var cd = dynSprite(240, 150, 0.5);
-        cd.sprite.position.set(0, 0.72, 0);
+        var cd = dynSprite(240, 150, cdW);
+        cd.sprite.position.set(0, A.mobile ? 0.78 : 0.72, 0);
         cd.sprite.visible = false;
         stGroup.add(cd.sprite);
         /* 倒數下方的品項名稱 */
-        var nm = dynSprite(420, 110, 0.56);
-        nm.sprite.position.set(0, 0.47, 0);
+        var nm = dynSprite(420, 110, nmW);
+        nm.sprite.position.set(0, A.mobile ? 0.44 : 0.47, 0);
         nm.sprite.visible = false;
         stGroup.add(nm.sprite);
         /* 需攪拌明細提示（杯子旁邊） */
@@ -1046,7 +1051,8 @@
         root.add(stGroup);
         unit.stations.push({
           group: stGroup, ring: ring, bar: bar, cup: null, state: 'idle', t: 0, dur: 1,
-          item: null, onDone: null, count: cd, name: nm, cdText: '', stirHint: stirHint
+          item: null, onDone: null, count: cd, name: nm, cdText: '', stirHint: stirHint,
+          cdY: (A.mobile ? 0.78 : 0.72)
         });
       }
       unit.slotCount = n;
@@ -1205,7 +1211,8 @@
 
       /* 手機版客人上下站，後排泡泡要抬高才不會被前排擋住 */
       var by = (typeof data.bubbleY === 'number' ? data.bubbleY : 2.2);
-      var bw = data.bubbleWidth || 1.62;
+      /* 手機版賭局看別人的店（鏡頭更遠）：需求框也放大一級才讀得到 */
+      var bw = data.bubbleWidth || ((A.mobile && A.bigOrder) ? 2.3 : 1.62);
       if (data.personScale) person.scale.setScalar(data.personScale);
 
       var bubble = spriteFromCanvas(orderBubbleTex(data.name, data.reqs, data.stirId), bw);
@@ -1369,7 +1376,7 @@
             st.cdText = key;
             drawCountdown(st.count, left, r);
           }
-          st.count.sprite.position.y = 0.72 + Math.sin(A.time * 3) * 0.01;
+          st.count.sprite.position.y = (st.cdY || 0.72) + Math.sin(A.time * 3) * 0.01;
           if (r >= 1) {
             var cb = st.onDone;
             unit.finishBrew(unit.stations.indexOf(st));
