@@ -255,6 +255,7 @@
   var DEV_PASS = '8888';
 
   function devRank(delta) {
+    if (!save.dev) { toast('開發者模式未開啟，開發者功能已停用', 'bad'); sfx('angry'); return; }
     var was = save.rank;
     save.rank = Math.max(0, save.rank + delta);
     if (delta > 0 && was < 29 && save.rank >= 29) save.immortalSince = Date.now();
@@ -287,7 +288,7 @@
         inp.value = ''; inp.focus(); return;
       }
       save.dev = 1; persist();
-      sfx('coin'); renderDev(); refreshHome();
+      sfx('coin'); renderDev(); refreshHome(); updateDevBtn();
       toast('開發者模式已開啟：卡片無限、耐心無限、製餐 1 秒', 'good');
     }
     ok.addEventListener('click', submit);
@@ -314,13 +315,24 @@
     t.addEventListener('click', function () {
       sfx('click');
       if (save.dev) {
-        save.dev = 0; persist(); renderDev(); refreshHome();
-        toast('開發者模式已關閉', 'warn');
+        save.dev = 0; persist(); renderDev(); refreshHome(); updateDevBtn();
+        toast('開發者模式已關閉：牌位 ±1、資金、卡片、立即結束本局全部停用', 'warn');
         return;
       }
       askDevPass(t);
     });
     b.appendChild(t);
+
+    /* 開發者模式關閉時：所有開發者功能一律停用（不顯示、不可用） */
+    if (!save.dev) {
+      var lock = document.createElement('div');
+      lock.className = 'pick-note';
+      lock.innerHTML = '🔒 <b>開發者功能已全部停用</b>：牌位 +1／-1、資金 +$1000、全部卡片 +1、立即結束本局並結算 皆無法使用。' +
+        '<br>需重新輸入密碼 <b>8888</b> 開啟後才會恢復。' +
+        '<br>目前排位：<b>' + rankInfo(save.rank).name + '</b>（' + save.rank + ' 分）　資金：<b>$' + save.money.toLocaleString() + '</b>';
+      b.appendChild(lock);
+      return;
+    }
 
     var row1 = document.createElement('div');
     row1.className = 'pick-row';
@@ -340,6 +352,7 @@
     addMoney.className = 'pick-btn';
     addMoney.innerHTML = '💰 資金 +$1000<br><span style="font-size:12px;font-weight:700;opacity:.75">測試用</span>';
     addMoney.addEventListener('click', function () {
+      if (!save.dev) { toast('開發者模式未開啟，開發者功能已停用', 'bad'); return; }
       save.money += 1000; persist(); refreshHome(); sfx('coin');
       toast('資金 +$1000', 'good');
     });
@@ -352,28 +365,19 @@
     allCards.className = 'pick-btn';
     allCards.innerHTML = '🎒 全部卡片 +1<br><span style="font-size:12px;font-weight:700;opacity:.75">11 種各補 1 張</span>';
     allCards.addEventListener('click', function () {
+      if (!save.dev) { toast('開發者模式未開啟，開發者功能已停用', 'bad'); return; }
       for (var k in save.inv) save.inv[k] = (save.inv[k] || 0) + 1;
       persist(); refreshHome(); sfx('coin');
       toast('已補滿 11 種卡片各 ×1', 'good');
     });
     row2.appendChild(allCards);
-
-    var endNow = document.createElement('button');
-    endNow.className = 'pick-btn';
-    endNow.innerHTML = '⏹ 立即結束本局<br><span style="font-size:12px;font-weight:700;opacity:.75">直接進結算</span>';
-    endNow.addEventListener('click', function () {
-      if (!G.playing) { toast('現在沒有進行中的局', 'warn'); return; }
-      G.timeLeft = 0.01;
-      show('hud');
-      toast('本局已強制結束', 'warn');
-    });
-    row2.appendChild(endNow);
     b.appendChild(row2);
 
     var note = document.createElement('div');
     note.className = 'pick-note';
     note.innerHTML = '目前排位：<b>' + rankInfo(save.rank).name + '</b>（' + save.rank + ' 分）　資金：<b>$' + save.money.toLocaleString() + '</b>' +
       '<br>密碼：<b>8888</b>（開啟用）。開啟後道具卡不消耗（顯示 ∞）、客人耐心不扣、製餐固定 1 秒。' +
+      '<br>「⏹ 立即結束本局並結算」已移到遊戲中 <b>⏸ 暫停鍵的右側</b>，只有開發者模式開啟時才會出現。' +
       '<br>提示：網址加上 <b>?debug=1</b> 會開啟除錯資訊，且回合縮短為 20 秒。';
     b.appendChild(note);
   }
@@ -523,6 +527,7 @@
       u.trayCups.slice().forEach(function (c) { u.removeCup(c); });
     });
     G.rivals = [];
+    updateDevBtn();
     $('cam-dock').classList.add('hidden');
     $('cam-dock').innerHTML = '';
     $('drink-dock').classList.add('hidden');
@@ -784,11 +789,13 @@
     r.letterCount = (r.letterCount || 0);
     var aName = '客人' + String.fromCharCode(65 + (r.letterCount % 26));
     r.letterCount++;
+    var isGamble = (G.mode === 'gamble');
     var cust = unit.spawnCustomer({
-      name: aName, reqs: order.reqs, stirId: order.stirId, slotX: 0
+      name: aName, reqs: order.reqs, stirId: isGamble ? order.stirId : null, slotX: 0
     });
     cust.patience = order.patience * 1.15; cust.ptotal = cust.patience;
-    cust.stirId = null;
+    /* 賭局：電腦店的客人也會要求攪拌，電腦店必須真的攪拌完才能出餐 */
+    cust.stirId = isGamble ? (order.stirId || 0) : null;
     cust.bar.userData.set(1, 0x64b5f6);
     cust.bubble.material.opacity = 1;
     ai.cust = cust;
@@ -802,7 +809,7 @@
     if (!cust) return;
     var need = cust.reqs, profit = 0, used = [];
     for (var id in need) {
-      var list = unit.trayCups.filter(function (c) { return c.userData.itemId === parseInt(id, 10); });
+      var list = unit.trayCups.filter(function (c) { return c.userData.itemId === parseInt(id, 10) && !c.userData.needsStir; });
       for (var i = 0; i < need[id] && i < list.length; i++) used.push(list[i]);
       profit += C.itemById(parseInt(id, 10)).price * need[id];
     }
@@ -840,12 +847,22 @@
     }
     ai.think -= dt;
     if (ai.think > 0) return;
-    ai.think = 0.45 + Math.random() * 0.4;
 
-    // 可以出餐？
+    /* 杯子要求攪拌時，電腦店先停下攪拌，攪完才繼續備餐／出餐（賭局客人會出這種單） */
+    for (var si = 0; si < unit.trayCups.length; si++) {
+      var sc = unit.trayCups[si];
+      if (sc.userData.needsStir && !(sc.userData.stirring > 0)) {
+        unit.stirCup(sc, 1.2);
+        return;
+      }
+    }
+
+    ai.think = (G.mode === 'gamble') ? 0.3 + Math.random() * 0.25 : 0.45 + Math.random() * 0.4;
+
+    // 可以出餐？（需要攪拌的杯子不算備齊）
     var ok = true;
     for (var id in cust.reqs) {
-      var have = unit.trayCups.filter(function (c) { return c.userData.itemId === parseInt(id, 10); }).length;
+      var have = unit.trayCups.filter(function (c) { return c.userData.itemId === parseInt(id, 10) && !c.userData.needsStir; }).length;
       if (have < cust.reqs[id]) { ok = false; break; }
     }
     if (ok) { aiServe(r); return; }
@@ -860,13 +877,14 @@
       var brewing = unit.stations.filter(function (s) { return s.state === 'brewing' && s.item && s.item.id === iid; }).length;
       if (have2 + brewing < cust.reqs[id2]) {
         var item = C.itemById(iid);
-        (function (it) {
+        var stirNeed = !!(G.mode === 'gamble' && cust.stirId === iid);
+        (function (it, needStir) {
           var bt = Math.max(1.2, it.time * 0.82 - (r.aiTimeMinus || 0));
           unit.startBrew(slot, it, bt, function () {
             if (!G.playing) return;
-            unit.addCup(it.id, false);
+            unit.addCup(it.id, needStir);
           });
-        })(item);
+        })(item, stirNeed);
         return;
       }
     }
@@ -1005,6 +1023,30 @@
     });
   }
 
+  /* ---------------- 道具卡消耗（每局實際用到的卡結算時各扣 1 張） ---------------- */
+  var CARD_NAMES = {
+    angel: '👼 天使卡', timecard: '⏳ 產線 -2 秒', autoStir: '🌪️ 自動攪拌',
+    autocraft: '🤖 自動製餐', aiPause: '🛑 電腦暫停', gambleCheat: '🎲 賭局作弊',
+    slot1: '⚡ +1 製餐格', slot2: '⚡ +2 製餐格', noElec: '🔌 免電費', noTax: '🧾 免稅金', noAll: '🛡️ 免所有費'
+  };
+  var usedCards = {};
+  function markCard(k) {
+    if (save.dev) return;
+    if ((save.inv[k] || 0) > 0) usedCards[k] = (usedCards[k] || 0) + 1;
+  }
+  /* 扣掉本局使用的卡，回傳扣了哪些（含張數）；同一張卡一局只扣 1 張 */
+  function consumeUsedCards() {
+    var out = [];
+    for (var k in usedCards) {
+      if (save.dev) break;
+      if ((save.inv[k] || 0) <= 0) continue;
+      save.inv[k] -= 1;
+      out.push((CARD_NAMES[k] || k) + ' ×1');
+    }
+    usedCards = {};
+    return out;
+  }
+
   function startRound(mode) {
     tryBgm();
     sfx('click');
@@ -1033,7 +1075,10 @@
     G.autoLeft = G.equip.autocraft ? 2 : 0;
     G.equip.aiPause = $('eq-aiPause').checked;
     G.equip.gambleCheat = !!((inf || save.inv.gambleCheat > 0) && ($('eq-gambleCheat').checked || inf) && mode === 'gamble');
-    if (G.equip.gambleCheat && !inf) { save.inv.gambleCheat--; persist(); refreshHome(); }
+    if (G.equip.gambleCheat && !inf) {
+      save.inv.gambleCheat--; persist(); refreshHome();
+      G.costNotes.push('🎲 賭局作弊 ×1（進場已消耗）');
+    }
     var slotPick = $('slot1').checked ? 1 : ($('slot2').checked ? 2 : 0);
     if (inf && slotPick === 0) slotPick = 2;
     G.timeReduce = G.equip.timecard ? 2 : 0;
@@ -1042,6 +1087,16 @@
     if (slotPick === 1 && (inf || save.inv.slot1 > 0)) qmax = 3;
     if (slotPick === 2 && (inf || save.inv.slot2 > 0)) qmax = 4;
     G.queueMax = qmax;
+
+    /* 本局使用的道具卡：每局結束時各消耗 1 張（開發者模式不扣） */
+    usedCards = {};
+    G.costNotes = [];
+    if (G.equip.timecard) markCard('timecard');
+    if (G.equip.autoStir) markCard('autoStir');
+    if (G.equip.autocraft) markCard('autocraft');
+    if (G.equip.aiPause) markCard('aiPause');
+    if (qmax === 3) markCard('slot1');
+    if (qmax === 4) markCard('slot2');
 
     var vs = (mode !== 'solo');
     var gamble = (mode === 'gamble');
@@ -1095,10 +1150,16 @@
       if (unit.menuGroup) unit.menuGroup.visible = false;
       var pause = G.equip.aiPause ? 6 : 0;
       if (mode === 'team' && r.role === 'mate') pause = 0; // 暫停卡只對敵方
+      /* 賭局：開局所有電腦店立刻開始做餐，不等冷卻 */
+      var warm = gamble;
       G.rivals.push({
         idx: idx, name: r.name, role: r.role, unit: unit,
         aiTimeMinus: (mode === 'rank' ? tier.aiMinus : 0),
-        ai: { revenue: 0, served: 0, cust: null, think: 0.6 + Math.random() * 0.3, nextSpawn: 0.6, pauseLeft: pause }
+        ai: {
+          revenue: 0, served: 0, cust: null,
+          think: warm ? 0 : 0.6 + Math.random() * 0.3,
+          nextSpawn: warm ? 0 : 0.6, pauseLeft: pause
+        }
       });
     });
     focusRival(mode === 'team' ? 1 : 0);
@@ -1120,6 +1181,7 @@
       spawnCustomer(1);
     }
     show('hud');
+    updateDevBtn();
     updateHUD(true);
     toast(gamble ? '賭局開始！押注 ' + G.rivals[G.betIdx].name + '，觀戰中…'
       : (mode === 'team' ? '組隊開打！和隊友一起比服務客數'
@@ -1151,6 +1213,7 @@
       if (G.autoLeft > 0 && !front.autoCraft) {
         front.autoCraft = 1.2;
         G.autoLeft -= 1;
+        markCard('autocraft');
         toast('🤖 自動製餐啟動：' + front.name, 'good');
       }
       if (front.autoCraft > 0) {
@@ -1185,6 +1248,7 @@
     cust.holder.getWorldPosition(wp); wp.y += 1.5;
     if (G.equip.angel && !G.angelUsed) {
       G.angelUsed = true;
+      markCard('angel');
       C.floatText('👼 天使卡抵免', wp, '#ffe082', 0.9);
       cust.patience = cust.ptotal * 0.6;
       toast('天使卡生效，抵掉一次扣款！', 'good');
@@ -1204,6 +1268,7 @@
 
   function endRound() {
     G.playing = false;
+    updateDevBtn();
     C.setSplit(false);
     $('split-ui').classList.add('hidden');
     sfx('win');
@@ -1271,6 +1336,10 @@
       billMsg += '（累積局數已歸 0）';
     }
 
+    // 本局使用的道具卡：各消耗 1 張（開發者模式不扣）
+    var costList = consumeUsedCards();
+    if (G.costNotes && G.costNotes.length) costList = G.costNotes.concat(costList);
+
     // 排位：勝 +1、敗 -1
     var rankChange = 0;
     if (G.mode === 'rank') {
@@ -1301,6 +1370,11 @@
       if (save.rank >= 29) lines.push('<span style="color:#ffe082">🌟 不朽維持 ' + immortalLeftDays() + ' 天後降回鑽石</span>');
     }
     if (billMsg) lines.push('<span style="color:#ffb74d">' + billMsg + '</span>');
+    if (costList && costList.length) {
+      lines.push('<span style="color:#ffb74d">🎒 本局卡片消耗：' + costList.join('、') + '</span>');
+    } else if (!save.dev) {
+      lines.push('<span style="color:#8d6e63">🎒 本局未使用道具卡，無卡片消耗</span>');
+    }
     lines.push('目前總資金：<b>$' + save.money.toLocaleString() + '</b>');
     if (save.dev) lines.push('<div style="display:flex;gap:8px;margin-top:8px">' +
       '<button class="btn small" id="dev-rank-add" style="flex:1;background:linear-gradient(180deg,#a06bff,#6a3fd6)">🧪 牌位 +1（開發者）</button>' +
@@ -1466,6 +1540,8 @@
         '\nserved=' + G.served + ' slots=' + playerUnit.slotCount + ' rivals=' + G.rivals.length + ' focus=' + G.focus +
         '\n' + G.rivals.map(function (r) {
           return r.name + ' rev=' + r.ai.revenue + ' srv=' + r.ai.served + ' cust=' + (r.ai.cust ? JSON.stringify(r.ai.cust.reqs) : '-') +
+            ' stir=' + (r.ai.cust && r.ai.cust.stirId ? r.ai.cust.stirId : '-') +
+            ' tray=' + r.unit.trayCups.map(function (c) { return c.userData.itemId + (c.userData.needsStir ? '*' : ''); }).join(',') +
             ' pause=' + r.ai.pauseLeft.toFixed(1) + ' vis=' + r.unit.root.visible;
         }).join('\n');
     }
@@ -1737,6 +1813,14 @@
   $('btn-dev-close').addEventListener('click', function () { show('home-screen'); refreshHome(); });
   function confirmLeave() { return window.confirm('離開本局將不計入營收，確定嗎？'); }
   $('btn-pause').addEventListener('click', togglePause);
+  $('btn-dev-end').addEventListener('click', function () {
+    if (!save.dev) { toast('開發者模式未開啟，開發者功能已停用', 'bad'); sfx('angry'); return; }
+    if (!G.playing) { toast('現在沒有進行中的局', 'warn'); return; }
+    sfx('click');
+    G.timeLeft = 0.01;
+    updateDevBtn();
+    toast('開發者：本局立即結束並結算', 'warn');
+  });
   $('btn-resume').addEventListener('click', function () { G.paused = false; show('hud'); });
   $('btn-snack').addEventListener('click', useSnack);
   $('btn-trash').addEventListener('click', clearJunk);
@@ -1776,6 +1860,13 @@
     G.paused = !G.paused;
     if (G.paused) stopHold();
     if (G.paused) show('pause-screen'); else show('hud');
+    updateDevBtn();
+  }
+
+  /* 開發者：立即結束本局（位於暫停鍵右側，只有開發者模式開啟、且局中才出現） */
+  function updateDevBtn() {
+    var b = $('btn-dev-end');
+    if (b) b.classList.toggle('hidden', !(save.dev && G.playing && !G.paused));
   }
 
   $('btn-mute').addEventListener('click', function () {
