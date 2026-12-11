@@ -120,6 +120,11 @@
     display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.4);
   }
   .icon-btn:active { transform: translateY(2px); }
+  /* 開發者：立即結束本局（暫停鍵右側） */
+  #btn-dev-end {
+    background: linear-gradient(180deg, #a06bff, #6a3fd6);
+    border-color: rgba(210,180,255,.7); color: #fff;
+  }
 
   #hud .bottombar {
     position: absolute; bottom: 0; left: 0; right: 0; padding: 16px;
@@ -471,6 +476,7 @@
       <button class="icon-btn" id="btn-mute" title="音效">🔊</button>
       <button class="icon-btn hidden" id="btn-restart" title="重新開始">🔄</button>
       <button class="icon-btn" id="btn-pause" title="暫停">⏸</button>
+      <button class="icon-btn hidden" id="btn-dev-end" title="立即結束本局並結算（開發者）">⏹</button>
       <button class="icon-btn" id="btn-home" title="回首頁">🏠</button>
     </div>
   </div>
@@ -587,9 +593,10 @@
       7. 畫面 <b>右下角</b>有鏡頭快捷鍵：點「我的店」回自己店，點任何一間對手店鏡頭立刻跳過去，再點回來。點右半邊畫面也會切換，6.5 秒後自動回自己的店。<br>
       8. 製餐按鍵固定在畫面下方，上方資訊列可分別開關「營收金額」與「服務人數」。<br>
       9. 累積 <b>5 局</b>結算時會扣電費 $400 + 稅金 $600，扣完 <b>累積局數歸 0</b> 重新起算，記得買保險卡。<br>
-      10. 每局時間 <b>1 分 50 秒～2 分 50 秒</b>隨機；<b>賭局模式固定 3 分鐘</b>，進行中上方會即時顯示你押的隊伍目前是<b>領先／落後／平手</b>幾位（附各家服務人數）。<br>
-      11. 排位賽為 1v1：勝 +1、敗 -1；中途按「重新開始」或離場視同落敗。青銅滿 5 分升黃金（正常電腦）、黃金滿 7 分升鑽石（對手套用產線 -2 秒）、鑽石滿 8 分升大師（對手 +1 格）、大師滿 9 分升不朽（對手 +2 格）；不朽維持 20 天後降回鑽石。<br>
-      12. <b>開發者模式</b>：首頁「🧪 開發者」→ 輸入密碼 <b>8888</b> 開啟。開啟後所有道具卡無限、客人耐心不扣、製餐固定 1 秒，結算畫面還可強制牌位 <b>+1 / -1</b> 分。
+      10. 每局時間 <b>1 分 50 秒～2 分 50 秒</b>隨機；<b>賭局模式固定 3 分鐘</b>，四間賭場一開局就<b>立刻開始做餐</b>不等冷卻；賭場客人要求攪拌時，電腦店也要<b>真的攪拌完才出餐</b>。進行中上方會即時顯示你押的隊伍目前是<b>領先／落後／平手</b>幾位（附各家服務人數）。<br>
+      11. 戰前裝備是<b>單局消耗</b>：本局實際用到幾張就扣幾張，結算畫面會列出「本局卡片消耗」。<br>
+      12. 排位賽為 1v1：勝 +1、敗 -1；中途按「重新開始」或離場視同落敗。青銅滿 5 分升黃金（正常電腦）、黃金滿 7 分升鑽石（對手套用產線 -2 秒）、鑽石滿 8 分升大師（對手 +1 格）、大師滿 9 分升不朽（對手 +2 格）；不朽維持 20 天後降回鑽石。<br>
+      13. <b>開發者模式</b>：首頁「🧪 開發者」→ 輸入密碼 <b>8888</b> 開啟。開啟後所有道具卡無限、客人耐心不扣、製餐固定 1 秒；遊戲中 <b>⏸ 暫停鍵右側</b>會多出「⏹ 立即結束本局並結算」鍵，結算畫面還可強制牌位 <b>+1 / -1</b> 分。<b>關閉開發者模式後，牌位 ±1、資金 +$1000、卡片 +1、立即結束本局全部停用。</b>
     </div>
     <p class="footnote">提示：畫面可以左右微微移動滑鼠，視角會跟著偏移；對戰時左右分割顯示兩間店。</p>
     <button class="btn" id="btn-help-close" style="width:100%;margin-top:10px">🔙 返回首頁</button>
@@ -627,10 +634,10 @@
 <div id="toast"></div>
 <div id="dbg"></div>
 
-<script src="js/three.min.js?v=5"></script>
-<script src="js/card-imgs.js?v=5"></script>
-<script src="js/cafe-scene.js?v=5"></script>
-<script src="js/game3d.js?v=5"></script>
+<script src="js/three.min.js?v=6"></script>
+<script src="js/card-imgs.js?v=6"></script>
+<script src="js/cafe-scene.js?v=6"></script>
+<script src="js/game3d.js?v=6"></script>
 </body>
 </html>
 
